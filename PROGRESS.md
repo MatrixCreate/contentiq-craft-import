@@ -2,13 +2,13 @@
 
 Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Durable knowledge belongs in `docs/`, not accumulated here.
 
-## Multi-button cards + gallery buttons (2026-11-06, 1.41.0, uncommitted)
+## Multi-button cards + gallery buttons (2026-11-06, 1.41.0, released)
 
 - Standalone card mapping gains `'buttons' => ['actionButtons','cardButtons']` (`_handleStandaloneCardButtons()`): 2+ buttons -> `actionButtons` Matrix, else `[]`; warns once if the card layout lacks the field. `button`/`cardLink` unchanged (first button). Children-fallback collects `buttons`.
 - `_handleGalleryNodes()` lifts `ctaButton`s into `actionButtons` (mid-flow buttons move to the bottom). Legacy nested card stays first-only.
 - Docs: `docs/block-mapping.md` Cards + gallery. Tests in `tests/run-transforms.php`.
 
-## Hero video (2026-11-06, 1.40.0, uncommitted pending Ben's test)
+## Hero video (2026-11-06, 1.40.0, released)
 
 - `hero_style: video` (schema 1.5.0, R2 Royal model): `_importHeroVideos()` downloads `video.desktop/mobile.asset` via `importFromField()` with a per-call `$maxBytes` (`maxHeroVideoBytes`, 50 MiB each), writes `desktopVideo`/`mobileVideo`/`desktopPosterFrame`/`mobilePosterFrame`, forces `singleImage`; unusable Desktop Video falls back to `textImage` + one page warning, a bad Mobile Video is just dropped.
 - `ContentIQImporter::VERSION` fixed to 1.40.0 + `tests/run-release-check.php`. Docs: `docs/block-mapping.md` "Hero video", `docs/assets.md`, README.
@@ -23,14 +23,14 @@ Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Dura
 
 - Export entries now carry `folders: [{name, sort_order}]`; `ImportService::_ensurePageFolders()` creates each at `withSubfolder(pageFolder, name)` in the images volume (sitemap strategy, real run only, deduped, locked entries too via `importPageAssetsOnly()`), before `_importPageAssets()`.
 - Reports `folders.created` (new folders only) on the page result: "N new folder(s)" in `sync-result.twig`/`result.twig`, `Page folders: N created` on the CLI; omitted when zero. Persisted via the existing per-page result JSON.
-- Tests in `tests/run-transforms.php` stub `resolveFolderByPath()`; real Craft folder creation and Craft's real sanitiser are untested here. Docs: `docs/assets.md` "Empty folders", README. Uncommitted, untagged.
+- Tests in `tests/run-transforms.php` stub `resolveFolderByPath()`; real Craft folder creation and Craft's real sanitiser are untested here. Docs: `docs/assets.md` "Empty folders", README. Committed (cdbb3c8), released in 1.37.0.
 
 ## Page notes prepended + hero carousel mode (2026-10-08)
 
 - `document.notes` is prepended to every outer block entry's `contentiqNotes` (`MatrixBuilder::build()` `$pageNotes`, via `ImportService::_pageNotes()`); no change when absent.
 - Hero `media_mode` (`singleImage`|`carousel`) -> nested `heroMediaMode`; carousel items import via `importFromField()` into `heroCarouselDesktopImages`/`heroCarouselMobileImages` (handles overridable: `heroMediaModeField`, `heroCarouselDesktopField`, `heroCarouselMobileField`).
 - Missing handles warn once and fall back to single image; flat shape warns. `importPage()` now passes the entry type's layout to `_buildHeroField()` so the probe works there.
-- Docs: `docs/block-mapping.md` Hero + Mental model; README config example. Uncommitted, untagged.
+- Docs: `docs/block-mapping.md` Hero + Mental model; README config example. Committed (3a241f4), released in 1.36.0.
 
 ## Sync progress counts selected pages, not staged rows (2026-10-08)
 
