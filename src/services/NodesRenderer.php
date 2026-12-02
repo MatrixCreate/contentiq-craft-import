@@ -38,6 +38,10 @@ use yii\base\Component;
  *                           today's inline <a> — see docs/block-mapping.md
  *                           "Text blocks — nested action buttons".
  *
+ * renderDocument() (raw ProseMirror, collection children) is a separate path:
+ * heading, paragraph, blockquote, bulletList/orderedList, hardBreak, image,
+ * table (colspan/rowspan only, clamped 1..100) and details/summary.
+ *
  * No external dependencies. This service is stateless — all methods are pure.
  *
  * @author Matrix Create <hello@matrixcreate.com>
@@ -374,7 +378,9 @@ class NodesRenderer extends Component
     /**
      * Renders a single raw-ProseMirror block node to HTML.
      *
-     * Unknown node types are silently skipped.
+     * Handles heading, paragraph, blockquote, lists, hardBreak, image, table
+     * and details. Unknown node types (and a stray tableRow/tableCell outside
+     * a table) are silently skipped.
      *
      * @param array $node
      * @param array $assetIds Storage key => Craft asset id, for the 'image' arm — see renderDocument().
@@ -411,6 +417,8 @@ class NodesRenderer extends Component
             // that goes looking for images where the wire contract says
             // they never occur.
             'image'          => $this->_renderDocImage($node, $assetIds),
+            'table'          => $this->_renderDocTable($node),
+            'details'        => $this->_renderDocDetails($node),
             default          => '',
         };
     }
@@ -545,6 +553,175 @@ class NodesRenderer extends Component
         }
 
         return $html;
+    }
+
+    /**
+     * Renders a raw ProseMirror table node to <table>.
+     *
+     * Leading rows whose cells are all tableHeader go in <thead> (<th> cells);
+     * everything else goes in <tbody> (<td>, or <th> for a tableHeader cell
+     * below the header block). Exception: if a header cell's rowspan reaches
+     * past the last leading header row, no <thead> is emitted — all rows go in
+     * <tbody> (a span can't legally cross the thead/tbody boundary).
+     *
+     * Only colspan/rowspan are emitted, from attrs, cast to int and clamped
+     * 1..100 (non-numeric → 1), written when > 1. No other cell/table attrs
+     * (colwidth, style, class…) reach the HTML.
+     *
+     * @param array $node
+     * @return string
+     */
+    private function _renderDocTable(array $node): string
+    {
+        $rows = [];
+        foreach ($node['content'] ?? [] as $row) {
+            if (is_array($row) && ($row['type'] ?? '') === 'tableRow') {
+                $rowContent = is_array($row['content'] ?? null) ? $row['content'] : [];
+                $cells      = array_values(array_filter($rowContent, fn ($c) => is_array($c)));
+                if ($cells !== []) {
+                    $rows[] = $cells;
+                }
+            }
+        }
+
+        if ($rows === []) {
+            return '';
+        }
+
+        // Leading all-header rows.
+        $headerCount = 0;
+        foreach ($rows as $cells) {
+            foreach ($cells as $cell) {
+                if (($cell['type'] ?? '') !== 'tableHeader') {
+                    break 2;
+                }
+            }
+            $headerCount++;
+        }
+
+        // A header rowspan crossing into the body → no <thead> at all.
+        if ($headerCount > 0) {
+            foreach (array_slice($rows, 0, $headerCount) as $r => $cells) {
+                foreach ($cells as $cell) {
+                    if ($r + $this->_docSpan($cell, 'rowspan') > $headerCount) {
+                        $headerCount = 0;
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        $thead = '';
+        $tbody = '';
+        foreach ($rows as $r => $cells) {
+            $tr = '';
+            foreach ($cells as $cell) {
+                $tag   = ($cell['type'] ?? '') === 'tableHeader' ? 'th' : 'td';
+                $attrs = '';
+                foreach (['colspan', 'rowspan'] as $name) {
+                    $span = $this->_docSpan($cell, $name);
+                    if ($span > 1) {
+                        $attrs .= " {$name}=\"{$span}\"";
+                    }
+                }
+                $tr .= "<{$tag}{$attrs}>" . $this->_renderDocCellContent($cell) . "</{$tag}>";
+            }
+            if ($r < $headerCount) {
+                $thead .= "<tr>{$tr}</tr>";
+            } else {
+                $tbody .= "<tr>{$tr}</tr>";
+            }
+        }
+
+        $html = '<table>';
+        if ($thead !== '') {
+            $html .= "<thead>{$thead}</thead>";
+        }
+        if ($tbody !== '') {
+            $html .= "<tbody>{$tbody}</tbody>";
+        }
+
+        return $html . '</table>';
+    }
+
+    /**
+     * Reads a colspan/rowspan attr as an int clamped to 1..100 (non-numeric → 1).
+     *
+     * @param array  $cell
+     * @param string $name 'colspan' or 'rowspan'
+     * @return int
+     */
+    private function _docSpan(array $cell, string $name): int
+    {
+        $raw = $cell['attrs'][$name] ?? 1;
+        if (!is_numeric($raw) || !is_finite((float)$raw)) {
+            return 1;
+        }
+
+        return max(1, min(100, (int)$raw));
+    }
+
+    /**
+     * Renders a table cell's inner content: a lone paragraph is unwrapped to
+     * inline content; otherwise each block goes through _renderDocNode().
+     *
+     * @param array $cell
+     * @return string
+     */
+    private function _renderDocCellContent(array $cell): string
+    {
+        $content = is_array($cell['content'] ?? null) ? $cell['content'] : [];
+        $blocks = array_values(array_filter($content, fn ($b) => is_array($b)));
+
+        if (count($blocks) === 1 && ($blocks[0]['type'] ?? '') === 'paragraph') {
+            return $this->_renderInlineContent($blocks[0]['content'] ?? []);
+        }
+
+        $html = '';
+        foreach ($blocks as $block) {
+            $html .= $this->_renderDocNode($block);
+        }
+
+        return $html;
+    }
+
+    /**
+     * Renders a raw ProseMirror details node to <details><summary>…</summary>…</details>.
+     *
+     * The summary is the inline content of detailsSummary; the body is the
+     * detailsContent blocks via _renderDocNode(). With no summary text only the
+     * body blocks are emitted (no empty <details>). No bare inline text is ever
+     * emitted outside <summary>.
+     *
+     * @param array $node
+     * @return string
+     */
+    private function _renderDocDetails(array $node): string
+    {
+        $summary = '';
+        $body    = '';
+
+        foreach ($node['content'] ?? [] as $child) {
+            if (!is_array($child)) {
+                continue;
+            }
+            $type = $child['type'] ?? '';
+            if ($type === 'detailsSummary') {
+                $summary .= $this->_renderInlineContent($child['content'] ?? []);
+            } elseif ($type === 'detailsContent') {
+                foreach ($child['content'] ?? [] as $block) {
+                    if (is_array($block)) {
+                        $body .= $this->_renderDocNode($block);
+                    }
+                }
+            }
+        }
+
+        if (trim($summary) === '') {
+            return $body;
+        }
+
+        return "<details><summary>{$summary}</summary>{$body}</details>";
     }
 
     /**

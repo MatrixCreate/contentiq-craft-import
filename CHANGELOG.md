@@ -2,6 +2,18 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.42.0 - 2026-12-02
+
+### Added
+
+- Tables in collection page bodies (and Body Text ranges) now reach Craft instead of being dropped. Header rows, merged cells (colspan/rowspan), and lists or several paragraphs inside a cell all carry over.
+- Collapsible sections (`details`) in those bodies now reach Craft as `<details><summary>`. A section with no heading text keeps its body and drops the empty wrapper.
+- Tables and collapsible sections inside quotes and list items are kept too.
+
+### Notes
+
+- The starter's article body and content fields now allow collapsible sections. A site without the starter's accordion module has them stripped when the page is saved, leaving the heading text followed by the paragraphs. A site whose field lacks the matching CKEditor allow-list loses them the first time the entry is opened and saved in the control panel. Existing sites need that field change made by hand (see craft-starter's AGENTS.md).
+
 ## 1.41.0 - 2026-11-06
 
 ### Added

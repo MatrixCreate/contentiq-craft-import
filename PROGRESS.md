@@ -2,6 +2,11 @@
 
 Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Durable knowledge belongs in `docs/`, not accumulated here.
 
+## Tables + details in raw-doc bodies (2026-12-02, 1.42.0, prepared, not released)
+
+- `NodesRenderer::_renderDocNode()` gains `table` -> `_renderDocTable()` (thead for leading all-header rows, none if a header rowspan crosses into the body; spans from attrs only, int, clamped 1..100) and `details` -> `_renderDocDetails()` (no summary text -> body only). Tests in `tests/run-transforms.php`.
+- Docs: `docs/block-mapping.md` NodesRenderer section. Pending before release: sync a spanned table + details block into local craft-starter and check the stored HTML after a CP save (purifier/CKEditor can't run here).
+
 ## Multi-button cards + gallery buttons (2026-11-06, 1.41.0, released)
 
 - Standalone card mapping gains `'buttons' => ['actionButtons','cardButtons']` (`_handleStandaloneCardButtons()`): 2+ buttons -> `actionButtons` Matrix, else `[]`; warns once if the card layout lacks the field. `button`/`cardLink` unchanged (first button). Children-fallback collects `buttons`.

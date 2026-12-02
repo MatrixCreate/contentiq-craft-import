@@ -162,9 +162,35 @@ DB) instead of ContentiQ's serialised blocks. Accepts either a doc node
 (`{type:'doc', content:[...]}`) or a bare content array. `_renderDocNode()`
 is a *separate* match arm handling ProseMirror's own type names (`heading`
 via `attrs.level`, `paragraph`, `blockquote`, `bulletList`/`orderedList`/
-`listItem`, `horizontalRule`, `hardBreak`) — not aliases of the `render()`
-node types; the two paths take genuinely different input shapes for nodes
-that share a type name (`paragraph`, `heading`, `blockquote`).
+`listItem`, `horizontalRule`, `hardBreak`, `image`, `table`, `details`) — not
+aliases of the `render()` node types; the two paths take genuinely different
+input shapes for nodes that share a type name (`paragraph`, `heading`,
+`blockquote`, `table`). Other types render to `''` silently, and a
+`tableRow`/`tableCell`/`tableHeader` reached outside a `table` is skipped too.
+
+**Tables and details in raw docs (1.42.0).** `_renderDocTable()` emits
+`<thead>` for the leading rows whose cells are all `tableHeader` (`<th>`),
+everything else in `<tbody>` (`<td>`). If a header cell's `rowspan` reaches past
+the last header row there is no `<thead>` at all — every row goes in `<tbody>`
+(`<th>` kept). `colspan`/`rowspan` come only from `attrs`, cast to int, clamped
+1..100 (non-numeric → 1), written only when > 1; no other cell/table attr
+(`colwidth`, `style`, `class`…) is ever emitted. A cell holding one paragraph
+is unwrapped to inline content, otherwise each block goes through
+`_renderDocNode()`; ragged rows are emitted as given. `_renderDocDetails()`
+emits `<details><summary>` inline summary `</summary>` body blocks
+`</details>`; with no summary text it emits the body blocks only. Nothing
+inline is ever emitted outside `<summary>`. Both recurse through blockquotes
+and list items, since those already call `_renderDocNode()`.
+
+**Purifier / CKEditor caveat.** Tables survive Craft's HTML purifier.
+craft-starter's `articleBody` and `contentiqContent` carry the details/summary
+allow-list (a craft-starter change made alongside 1.42.0). On a site WITHOUT
+the starter's ckeditor-accordion module (its purifier hook), the purifier
+strips `<details>`/`<summary>` on save; on a site WITHOUT the field's CKEditor
+`htmlSupport` allow-list, CKEditor drops them when the entry is opened and
+saved in the CP. Either way the stored result is the summary text followed by
+valid paragraphs. Existing sites need the field change by hand (see
+craft-starter's AGENTS.md).
 
 **Blockquote — two independent implementations (2026-08-20).**
 `_renderBlockquote()` (the `render()` path) treats blockquote as a flat node

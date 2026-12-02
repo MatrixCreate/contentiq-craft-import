@@ -3078,6 +3078,271 @@ check(
     $nodesRenderer->renderDocument($noImageDoc, ['proj/page/lab.jpg' => 42]),
 );
 
+// ---------------------------------------------------------------------------
+// renderDocument() — table and details arms (1.42.0, pre-P3 consumer fix).
+// ---------------------------------------------------------------------------
+
+echo "\nNodesRenderer — renderDocument table + details\n";
+
+$dp = fn (string $t) => ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $t]]];
+$dcell = fn (string $type, array $content, array $attrs = []) => ['type' => $type, 'attrs' => $attrs, 'content' => $content];
+$dtd = fn (string $t, array $attrs = []) => $dcell('tableCell', [$dp($t)], $attrs);
+$dth = fn (string $t, array $attrs = []) => $dcell('tableHeader', [$dp($t)], $attrs);
+$drow = fn (array $cells) => ['type' => 'tableRow', 'content' => $cells];
+$dtable = fn (array $rows) => ['type' => 'table', 'content' => $rows];
+
+check(
+    'renderDocument table: header row → thead/th, rest tbody/td',
+    '<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dth('A'), $dth('B')]), $drow([$dtd('1'), $dtd('2')])])]),
+);
+
+check(
+    'renderDocument table: no header row → tbody only',
+    '<table><tbody><tr><td>1</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dtd('1')])])]),
+);
+
+check(
+    'renderDocument table: mixed header/non-header first row → no thead, th kept',
+    '<table><tbody><tr><th>Row</th><td>x</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dth('Row'), $dtd('x')])])]),
+);
+
+check(
+    'renderDocument table: header rowspan crossing into body → no thead, all tbody, th kept',
+    '<table><tbody><tr><th rowspan="2">H</th><th>I</th></tr><tr><td>1</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([
+        $drow([$dth('H', ['rowspan' => 2]), $dth('I')]),
+        $drow([$dtd('1')]),
+    ])]),
+);
+
+check(
+    'renderDocument table: header rowspan inside the header block keeps thead',
+    '<table><thead><tr><th rowspan="2">H</th><th>I</th></tr><tr><th>J</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([
+        $drow([$dth('H', ['rowspan' => 2]), $dth('I')]),
+        $drow([$dth('J')]),
+        $drow([$dtd('1'), $dtd('2')]),
+    ])]),
+);
+
+check(
+    'renderDocument table: colspan and rowspan written when > 1',
+    '<table><tbody><tr><td colspan="2" rowspan="3">A</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dtd('A', ['colspan' => 2, 'rowspan' => 3])])])]),
+);
+
+check(
+    'renderDocument table: span of 1 is not written',
+    '<table><tbody><tr><td>A</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dtd('A', ['colspan' => 1, 'rowspan' => 1])])])]),
+);
+
+check(
+    'renderDocument table: numeric string span → int',
+    '<table><tbody><tr><td colspan="3">A</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dtd('A', ['colspan' => '3'])])])]),
+);
+
+check(
+    'renderDocument table: non-numeric string span → 1 (not written)',
+    '<table><tbody><tr><td>A</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dtd('A', ['colspan' => '2"><script>', 'rowspan' => 'abc'])])])]),
+);
+
+check(
+    'renderDocument table: negative span → 1',
+    '<table><tbody><tr><td>A</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dtd('A', ['colspan' => -4, 'rowspan' => 0])])])]),
+);
+
+check(
+    'renderDocument table: float span → truncated int',
+    '<table><tbody><tr><td colspan="2">A</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dtd('A', ['colspan' => 2.7])])])]),
+);
+
+check(
+    'renderDocument table: huge span clamped to 100',
+    '<table><tbody><tr><td colspan="100" rowspan="100">A</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dtd('A', ['colspan' => 99999, 'rowspan' => 99999])])])]),
+);
+
+check(
+    'renderDocument table: injected attrs (colwidth, style, class, onclick) never reach the HTML',
+    '<table><tbody><tr><td colspan="2">A</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([[
+        'type'    => 'table',
+        'attrs'   => ['class' => 'evil', 'style' => 'x'],
+        'content' => [$drow([$dtd('A', [
+            'colspan' => 2, 'colwidth' => [100, 200], 'style' => 'background:red',
+            'class' => 'x', 'onclick' => 'alert(1)', 'data-x' => '"><b>',
+        ])])],
+    ]]),
+);
+
+check(
+    'renderDocument table: multi-block cell renders each block',
+    '<table><tbody><tr><td><p>One</p><p>Two</p></td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dcell('tableCell', [$dp('One'), $dp('Two')])])])]),
+);
+
+check(
+    'renderDocument table: list in a cell keeps its list markup',
+    '<table><tbody><tr><td><ul><li>a</li><li>b</li></ul></td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dcell('tableCell', [[
+        'type' => 'bulletList',
+        'content' => [
+            ['type' => 'listItem', 'content' => [$dp('a')]],
+            ['type' => 'listItem', 'content' => [$dp('b')]],
+        ],
+    ]])])])]),
+);
+
+check(
+    'renderDocument table: empty cell → empty td (both no content and empty paragraph)',
+    '<table><tbody><tr><td></td><td></td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([
+        ['type' => 'tableCell'],
+        $dcell('tableCell', [['type' => 'paragraph']]),
+    ])])]),
+);
+
+check(
+    'renderDocument table: ragged rows are emitted as given (no padding)',
+    '<table><tbody><tr><td>1</td><td>2</td><td>3</td></tr><tr><td>4</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([
+        $drow([$dtd('1'), $dtd('2'), $dtd('3')]),
+        $drow([$dtd('4')]),
+    ])]),
+);
+
+check(
+    'renderDocument table: a row whose content is not an array is skipped, table still renders',
+    '<table><tbody><tr><td>1</td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([
+        ['type' => 'tableRow', 'content' => 'oops'],
+        $drow([$dtd('1')]),
+    ])]),
+);
+
+check(
+    'renderDocument table: no rows → empty string',
+    '',
+    $nodesRenderer->renderDocument([['type' => 'table', 'content' => []]]),
+);
+
+check(
+    'renderDocument table: marks, links and escaping in cells',
+    '<table><tbody><tr><td><strong>B</strong> &lt;i&gt; &amp; <a href="https://example.com/x">link</a></td></tr></tbody></table>',
+    $nodesRenderer->renderDocument([$dtable([$drow([$dcell('tableCell', [[
+        'type' => 'paragraph',
+        'content' => [
+            ['type' => 'text', 'text' => 'B', 'marks' => [['type' => 'bold']]],
+            ['type' => 'text', 'text' => ' <i> & '],
+            ['type' => 'text', 'text' => 'link', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://example.com/x']]]],
+        ],
+    ]])])])]),
+);
+
+check(
+    'renderDocument table: a table inside a list item',
+    '<ul><li>Intro<table><tbody><tr><td>1</td></tr></tbody></table></li></ul>',
+    $nodesRenderer->renderDocument([[
+        'type' => 'bulletList',
+        'content' => [['type' => 'listItem', 'content' => [$dp('Intro'), $dtable([$drow([$dtd('1')])])]]],
+    ]]),
+);
+
+check(
+    'renderDocument table: a table inside a blockquote',
+    '<blockquote><p>Q</p><table><tbody><tr><td>1</td></tr></tbody></table></blockquote>',
+    $nodesRenderer->renderDocument([[
+        'type' => 'blockquote',
+        'content' => [$dp('Q'), $dtable([$drow([$dtd('1')])])],
+    ]]),
+);
+
+check(
+    'renderDocument table: a stray tableRow/tableCell outside a table is skipped',
+    '',
+    $nodesRenderer->renderDocument([$drow([$dtd('x')]), $dtd('y')]),
+);
+
+$ddetails = fn (array $summary, array $body) => [
+    'type' => 'details',
+    'content' => [
+        ['type' => 'detailsSummary', 'content' => $summary],
+        ['type' => 'detailsContent', 'content' => $body],
+    ],
+];
+
+// Degraded shape: craft-starter's articleBody and contentiqContent carry the
+// details/summary allow-list (purifier hook in its ckeditor-accordion module +
+// the field's CKEditor htmlSupport). On a site WITHOUT that module the
+// purifier strips <details>/<summary> on save; on a site WITHOUT the field's
+// htmlSupport allow-list CKEditor drops them when the entry is opened and
+// saved in the CP. This renderer deliberately emits <summary> followed only by
+// block-level body content — never bare inline text outside <summary> — so the
+// stripped result is the summary text followed by valid <p>/<ul> blocks, not
+// loose text glued to the body.
+check(
+    'renderDocument details: summary + multi-paragraph body',
+    '<details><summary>Q?</summary><p>One</p><p>Two</p></details>',
+    $nodesRenderer->renderDocument([$ddetails([['type' => 'text', 'text' => 'Q?']], [$dp('One'), $dp('Two')])]),
+);
+
+check(
+    'renderDocument details: nested list in the body',
+    '<details><summary>Q</summary><ul><li>a</li><li>b</li></ul></details>',
+    $nodesRenderer->renderDocument([$ddetails([['type' => 'text', 'text' => 'Q']], [[
+        'type' => 'bulletList',
+        'content' => [
+            ['type' => 'listItem', 'content' => [$dp('a')]],
+            ['type' => 'listItem', 'content' => [$dp('b')]],
+        ],
+    ]])]),
+);
+
+check(
+    'renderDocument details: empty summary → body blocks only, no <details>',
+    '<p>Body</p>',
+    $nodesRenderer->renderDocument([$ddetails([], [$dp('Body')])]),
+);
+
+check(
+    'renderDocument details: empty summary and empty body → empty string',
+    '',
+    $nodesRenderer->renderDocument([$ddetails([], [])]),
+);
+
+check(
+    'renderDocument details: marks, links and escaping in the summary',
+    '<details><summary><strong>A</strong> &lt;b&gt; &amp; <a href="https://example.com/y">go</a></summary><p>x</p></details>',
+    $nodesRenderer->renderDocument([$ddetails([
+        ['type' => 'text', 'text' => 'A', 'marks' => [['type' => 'bold']]],
+        ['type' => 'text', 'text' => ' <b> & '],
+        ['type' => 'text', 'text' => 'go', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://example.com/y']]]],
+    ], [$dp('x')])]),
+);
+
+check(
+    'renderDocument details: a table inside the body',
+    '<details><summary>Q</summary><table><tbody><tr><td>1</td></tr></tbody></table></details>',
+    $nodesRenderer->renderDocument([$ddetails([['type' => 'text', 'text' => 'Q']], [$dtable([$drow([$dtd('1')])])])]),
+);
+
+check(
+    'renderDocument details: a details block inside a blockquote and a list item',
+    '<blockquote><details><summary>Q</summary><p>A</p></details></blockquote><ul><li><details><summary>Q</summary><p>A</p></details></li></ul>',
+    $nodesRenderer->renderDocument([
+        ['type' => 'blockquote', 'content' => [$ddetails([['type' => 'text', 'text' => 'Q']], [$dp('A')])]],
+        ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [$ddetails([['type' => 'text', 'text' => 'Q']], [$dp('A')])]]]],
+    ]),
+);
+
 echo "\nImportService — _missingInlineImageKeys() (spec/INLINE-IMAGES-SPEC.md §3.2)\n";
 
 check(
