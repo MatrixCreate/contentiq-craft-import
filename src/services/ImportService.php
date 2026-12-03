@@ -172,6 +172,7 @@ class ImportService extends Component
      *   images:        [{filename, reused}],
      *   pageAssets:    {created: int, reused: int, relocated: int, failed: int},
      *   pageFiles:     {created: int, reused: int, relocated: int, failed: int},
+     *   linkedAssets:  {created: int, reused: int, relocated: int, failed: int} (relocated is always 0),
      *   folders:       {created: int},
      *   warnings:      string[],
      *   error:         string|null,
@@ -185,6 +186,10 @@ class ImportService extends Component
     public function importPage(array $data, bool $dryRun = false, bool $verbose = false): array
     {
         $result = $this->_emptyResult();
+
+        // Drop any previous page's asset-link map so a stale one can never
+        // reach a render on an early-return path.
+        ContentIQImporter::$plugin->nodes->setAssetKeys([]);
 
         // ContentIQ's own top-level `warnings[]` — see _mergeProducerWarnings().
         // Applied first, before any validation/fatal-return branch below, so
@@ -283,7 +288,12 @@ class ImportService extends Component
             $pageAssetsResult     = $this->_importPageAssets($data, $assetTargets, $dryRun);
             $result['pageAssets'] = $pageAssetsResult['pageAssets'];
             $result['pageFiles']  = $pageAssetsResult['pageFiles'];
+            $result['linkedAssets'] = $pageAssetsResult['linkedAssets'];
             $result['warnings']   = array_merge($result['warnings'], $pageAssetsResult['warnings']);
+
+            // Key → Craft asset id for every render path (link marks, buttons).
+            // Empty on a dry run, so asset links fall back to their href.
+            ContentIQImporter::$plugin->nodes->setAssetKeys($pageAssetsResult['assetIds']);
 
             // -----------------------------------------------------------------------
             // 5. Prepare MatrixBuilder (builds merged mapping once).
@@ -1344,6 +1354,9 @@ class ImportService extends Component
     {
         $result['contentType'] = $contentType;
 
+        // Same stale-map guard as importPage().
+        ContentIQImporter::$plugin->nodes->setAssetKeys([]);
+
         // ContentIQ's own top-level `warnings[]` — see _mergeProducerWarnings().
         // $result generally already carries these (importPage(), this
         // method's only caller, merges them before delegating here), but
@@ -1397,8 +1410,12 @@ class ImportService extends Component
         $pageAssetsResult     = $this->_importPageAssets($data, $assetTargets, $dryRun);
         $result['pageAssets'] = $pageAssetsResult['pageAssets'];
         $result['pageFiles']  = $pageAssetsResult['pageFiles'];
+        $result['linkedAssets'] = $pageAssetsResult['linkedAssets'];
         $result['warnings']   = array_merge($result['warnings'], $pageAssetsResult['warnings']);
         $assetIds             = $pageAssetsResult['assetIds'];
+
+        // Key → Craft asset id for every render path (link marks, buttons).
+        ContentIQImporter::$plugin->nodes->setAssetKeys($assetIds);
 
         // ContentIQ is transitioning collection children from a raw `content`
         // ProseMirror document to structured `blocks[]`. Current wire contract
@@ -1719,6 +1736,7 @@ class ImportService extends Component
             // Matrix/hero/SEO/card image field.
             'pageAssets'    => $this->_emptyAssetCounts(),
             'pageFiles'     => $this->_emptyAssetCounts(),
+            'linkedAssets'  => $this->_emptyAssetCounts(),
             // Empty per-page asset folders newly created in Craft this run
             // (sitemap strategy, real run only) — see _ensurePageFolders().
             'folders'       => ['created' => 0],
@@ -1976,6 +1994,14 @@ class ImportService extends Component
         $warnings       = [];
         $files          = $data['files'] ?? [];
 
+        // linked_assets[] that are not images also file into the Documents
+        // volume (images go through the images volume, already prepared).
+        $linkedFiles = array_values(array_filter(
+            is_array($data['linked_assets'] ?? null) ? $data['linked_assets'] : [],
+            fn($item) => is_array($item) && !$this->_isImageItem($item),
+        ));
+        $files = array_merge(is_array($files) ? $files : [], $linkedFiles);
+
         if (!empty($files)) {
             $documentVolumeHandle = $config['documentVolume'] ?? 'documents';
 
@@ -2193,6 +2219,12 @@ class ImportService extends Component
                     if ($result !== null) {
                         $this->_tallyAssetResult($pageFiles, $result);
 
+                        // files[] keys join the map too, so a link mark / button
+                        // that points at a document can resolve to its asset id.
+                        if (!empty($file['key']) && $result['id'] !== null) {
+                            $assetIds[(string)$file['key']] = (int)$result['id'];
+                        }
+
                         // See the assets[] loop above — same non-fatal
                         // item-level context warning.
                         if (!empty($result['warning'])) {
@@ -2210,7 +2242,66 @@ class ImportService extends Component
             }
         }
 
-        return ['pageAssets' => $pageAssets, 'pageFiles' => $pageFiles, 'warnings' => $warnings, 'assetIds' => $assetIds];
+        // linked_assets[] (schema 1.7.0) — files the page's links and buttons
+        // point at. Import if missing, NEVER relocate (a file shared by two
+        // pages would hop folders every sync) and ignore `folder`. Runs after
+        // files[] so an asset in both lists is placed by files[] first.
+        $linkedAssets = $this->_emptyAssetCounts();
+
+        foreach (is_array($data['linked_assets'] ?? null) ? $data['linked_assets'] : [] as $item) {
+            if (!is_array($item) || empty($item['url'])) {
+                $linkedAssets['failed']++;
+                $warnings[] = 'Could not import linked file "' . $this->_pageAssetItemLabel($item) . '" — missing or invalid "url".';
+                continue;
+            }
+
+            $isImage = $this->_isImageItem($item);
+
+            if (!$isImage && !$documentsReady) {
+                // The Documents volume warning is already in $warnings.
+                $linkedAssets['failed']++;
+                continue;
+            }
+
+            try {
+                $result = $isImage
+                    ? $images->importFromField($item, $dryRun, keepInPlace: true)
+                    : $images->importFile($item, $dryRun, keepInPlace: true);
+
+                if ($result !== null) {
+                    $this->_tallyAssetResult($linkedAssets, $result);
+
+                    if (!empty($item['key']) && $result['id'] !== null) {
+                        $assetIds[(string)$item['key']] = (int)$result['id'];
+                    }
+
+                    if (!empty($result['warning'])) {
+                        $warnings[] = $result['warning'];
+                    }
+                } else {
+                    $linkedAssets['failed']++;
+                    $warnings[] = 'Could not import linked file "' . $this->_pageAssetItemLabel($item) . '" — see the Craft log for details.';
+                }
+            } catch (Throwable $e) {
+                $linkedAssets['failed']++;
+                $warnings[] = 'Could not import linked file "' . $this->_pageAssetItemLabel($item) . '": ' . $e->getMessage();
+                Craft::warning('ContentIQImporter: linked asset import failed: ' . $e->getMessage(), __METHOD__);
+            }
+        }
+
+        return ['pageAssets' => $pageAssets, 'pageFiles' => $pageFiles, 'linkedAssets' => $linkedAssets, 'warnings' => $warnings, 'assetIds' => $assetIds];
+    }
+
+    /**
+     * Whether a `linked_assets[]` / `files[]` item is an image, by its `mime`.
+     * No mime means "not an image" (documents are the common case).
+     *
+     * @param array $item
+     * @return bool
+     */
+    private function _isImageItem(array $item): bool
+    {
+        return str_starts_with(strtolower((string)($item['mime'] ?? '')), 'image/');
     }
 
     /**
@@ -2800,8 +2891,9 @@ class ImportService extends Component
                 $label  = (string)($button['text'] ?? $button['label'] ?? '');
                 $url    = (string)($button['url'] ?? '');
                 $target = $button['target'] ?? null;
+                $assetId = ContentIQImporter::$plugin->nodes->assetIdForKey($button['asset'] ?? null);
 
-                if ($label === '' && $url === '') {
+                if ($label === '' && $url === '' && empty($button['asset'])) {
                     continue;
                 }
 
@@ -2809,7 +2901,7 @@ class ImportService extends Component
                     'type'   => 'actionButton',
                     'fields' => [
                         'actionButton' => [
-                            LinkHelper::hyperUrlLink($label, $url, $target),
+                            LinkHelper::hyperButtonLink($label, $url, $target, $assetId),
                         ],
                     ],
                 ];
@@ -4045,12 +4137,13 @@ class ImportService extends Component
                 $label  = (string)($node['label'] ?? '');
                 $url    = (string)($node['url'] ?? '');
                 $target = $node['target'] ?? null;
+                $assetId = ContentIQImporter::$plugin->nodes->assetIdForKey($node['asset'] ?? null);
 
-                if ($label !== '' || $url !== '') {
+                if ($label !== '' || $url !== '' || !empty($node['asset'])) {
                     $actionButtonsData['new' . (++$btnCounter)] = [
                         'type'   => 'actionButton',
                         'fields' => [
-                            'actionButton' => [LinkHelper::hyperUrlLink($label, $url, $target)],
+                            'actionButton' => [LinkHelper::hyperButtonLink($label, $url, $target, $assetId)],
                         ],
                     ];
                 }
@@ -4651,15 +4744,16 @@ class ImportService extends Component
             $label  = (string)($button['label'] ?? '');
             $url    = (string)($button['url'] ?? '');
             $target = $button['target'] ?? null;
+            $assetId = ContentIQImporter::$plugin->nodes->assetIdForKey($button['asset'] ?? null);
 
-            if ($label === '' && $url === '') {
+            if ($label === '' && $url === '' && empty($button['asset'])) {
                 continue;
             }
 
             $matrixData['new' . (++$counter)] = [
                 'type'   => 'actionButton',
                 'fields' => [
-                    'actionButton' => [LinkHelper::hyperUrlLink($label, $url, $target)],
+                    'actionButton' => [LinkHelper::hyperButtonLink($label, $url, $target, $assetId)],
                 ],
             ];
         }

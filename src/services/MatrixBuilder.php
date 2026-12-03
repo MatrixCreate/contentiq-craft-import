@@ -1021,6 +1021,7 @@ class MatrixBuilder extends Component
                 'label'  => $button['label'] ?? '',
                 'url'    => $button['url'] ?? '',
                 'target' => $button['target'] ?? null,
+                'asset'  => $button['asset'] ?? null,
             ],
             $buttons,
         );
@@ -1855,13 +1856,14 @@ class MatrixBuilder extends Component
         $label  = (string)($value['label'] ?? '');
         $url    = (string)($value['url'] ?? '');
         $target = $value['target'] ?? null;
+        $asset  = $value['asset'] ?? null;
 
-        if ($label === '' && $url === '') {
+        if ($label === '' && $url === '' && empty($asset)) {
             return [$handle => [], 'showLinkAsSeparateButton' => false];
         }
 
         return [
-            $handle => [$this->_buildActionButtonLink($label, $url, $target)],
+            $handle => [$this->_buildActionButtonLink($label, $url, $target, $asset)],
             'showLinkAsSeparateButton' => true,
         ];
     }
@@ -1891,13 +1893,14 @@ class MatrixBuilder extends Component
         $label  = (string)($value['label'] ?? '');
         $url    = (string)($value['url'] ?? '');
         $target = $value['target'] ?? null;
+        $asset  = $value['asset'] ?? null;
 
-        if ($label === '' && $url === '') {
+        if ($label === '' && $url === '' && empty($asset)) {
             return [$handle => [], 'showActionButton' => false];
         }
 
         return [
-            $handle => [$this->_buildActionButtonLink($label, $url, $target)],
+            $handle => [$this->_buildActionButtonLink($label, $url, $target, $asset)],
             'showActionButton' => true,
         ];
     }
@@ -1921,12 +1924,13 @@ class MatrixBuilder extends Component
 
         $label = (string)($value['label'] ?? '');
         $url   = (string)($value['url'] ?? '');
+        $asset = $value['asset'] ?? null;
 
-        if ($label === '' && $url === '') {
+        if ($label === '' && $url === '' && empty($asset)) {
             return [$handle => []];
         }
 
-        return [$handle => [$this->_buildActionButtonLink($label, $url, $value['target'] ?? null)]];
+        return [$handle => [$this->_buildActionButtonLink($label, $url, $value['target'] ?? null, $asset)]];
     }
 
     /**
@@ -1967,6 +1971,7 @@ class MatrixBuilder extends Component
                 'label'  => $button['label'] ?? '',
                 'url'    => $button['url'] ?? '',
                 'target' => $button['target'] ?? null,
+                'asset'  => $button['asset'] ?? null,
             ];
         }
 
@@ -2108,15 +2113,16 @@ class MatrixBuilder extends Component
             $label  = (string)($node['label'] ?? '');
             $url    = (string)($node['url'] ?? '');
             $target = $node['target'] ?? null;
+            $asset  = $node['asset'] ?? null;
 
-            if ($label === '' && $url === '') {
+            if ($label === '' && $url === '' && empty($asset)) {
                 continue;
             }
 
             $actionButtonsData['new' . (++$btnCounter)] = [
                 'type'   => 'actionButton',
                 'fields' => [
-                    'actionButton' => [$this->_buildActionButtonLink($label, $url, $target)],
+                    'actionButton' => [$this->_buildActionButtonLink($label, $url, $target, $asset)],
                 ],
             ];
         }
@@ -2618,11 +2624,15 @@ class MatrixBuilder extends Component
             } elseif ($type === 'ctaButton') {
                 // Collect every button in order (schema 1.6.0 shape);
                 // `button` is the first, kept for older consumers.
-                $current['buttons'][] = [
+                $cardButton = [
                     'label'  => (string)($node['label'] ?? ''),
                     'url'    => (string)($node['url'] ?? ''),
                     'target' => $node['target'] ?? null,
                 ];
+                if (!empty($node['asset'])) {
+                    $cardButton['asset'] = (string)$node['asset'];
+                }
+                $current['buttons'][] = $cardButton;
                 $current['button'] = $current['buttons'][0];
             } else {
                 $current['body'][] = $node;
@@ -2647,10 +2657,14 @@ class MatrixBuilder extends Component
      * @param string $label  Button text.
      * @param string $url    Destination URL (may be empty).
      * @param mixed  $target The button's `target` value from the export (e.g. `'_blank'`, null).
+     * @param mixed  $asset  The button's ContentiQ asset storage key (schema 1.7.0), if any. When it
+     *                       resolves to a Craft asset a Hyper Asset link is written instead of a Url link.
      * @return array<string, mixed>
      */
-    private function _buildActionButtonLink(string $label, string $url, mixed $target = null): array
+    private function _buildActionButtonLink(string $label, string $url, mixed $target = null, mixed $asset = null): array
     {
-        return LinkHelper::hyperUrlLink($label, $url, $target);
+        $assetId = ContentIQImporter::$plugin->nodes->assetIdForKey($asset);
+
+        return LinkHelper::hyperButtonLink($label, $url, $target, $assetId);
     }
 }

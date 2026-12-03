@@ -1831,7 +1831,7 @@ check('dry run: heroStyle video, no warnings', ['video', []], [$f['heroStyle'] ?
 
 // Per-call cap is threaded importFromField → _importAsset → _download (not a global setter).
 $imgSrc = file_get_contents(__DIR__ . '/../src/services/ImageImportService.php');
-check('ImageImportService: importFromField accepts ?int $maxBytes', true, str_contains($imgSrc, 'function importFromField(?array $imageField, bool $dryRun = false, ?string $folderPathOverride = null, ?int $maxBytes = null)'));
+check('ImageImportService: importFromField accepts ?int $maxBytes', true, str_contains($imgSrc, 'function importFromField(?array $imageField, bool $dryRun = false, ?string $folderPathOverride = null, ?int $maxBytes = null, bool $keepInPlace = false)'));
 check('ImageImportService: _download uses the override over the extension default', true, str_contains($imgSrc, '$maxBytes        = $maxBytesOverride ?? ($isVideo ? $this->_maxVideoBytes : self::MAX_IMAGE_BYTES);'));
 
 \matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $fakePlugin;
@@ -4316,6 +4316,161 @@ $r = $buildTm(['media_type' => 'video', 'image' => null, 'video' => ['source' =>
 check('missing alternativePosterImage handle: warning, rest of video written', [['fields' => ['videoSource' => 'streaming', 'videoUrl' => 'https://youtu.be/abc']], 1, []], [$r['inner']['videoBlock'] ?? null, count($r['warnings']), $tmImages->calls]);
 
 \matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $previousTmPlugin;
+
+// -----------------------------------------------------------------------------
+// Schema 1.7.0 asset links (F1c-4): link marks, buttons and linked_assets[].
+// -----------------------------------------------------------------------------
+echo "\nAsset links — schema 1.7.0\n";
+
+
+require_once __DIR__ . '/../src/helpers/LinkHelper.php';
+
+$alRenderer = new \matrixcreate\contentiqimporter\services\NodesRenderer();
+
+// A recording images double that knows keepInPlace (linked_assets[] path).
+$alImages = new class {
+    public array $calls = [];
+
+    public function importFromField($item, $dryRun = false, $folderPathOverride = null, $maxBytes = null, $keepInPlace = false)
+    {
+        $this->calls[] = ['method' => 'importFromField', 'key' => $item['key'], 'keepInPlace' => $keepInPlace, 'folder' => $folderPathOverride];
+
+        return ['id' => $dryRun ? null : 500, 'filename' => 'x.jpg', 'reused' => true, 'relocated' => false];
+    }
+
+    public function importFile($item, $dryRun = false, $folderPathOverride = null, $keepInPlace = false)
+    {
+        $this->calls[] = ['method' => 'importFile', 'key' => $item['key'], 'keepInPlace' => $keepInPlace, 'folder' => $folderPathOverride];
+
+        return ['id' => $dryRun ? null : 600, 'filename' => 'x.pdf', 'reused' => false, 'relocated' => false];
+    }
+};
+
+$alPlugin         = new class {
+    public $nodes;
+    public $images;
+};
+$alPlugin->nodes  = $alRenderer;
+$alPlugin->images = $alImages;
+$previousAlPlugin = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $alPlugin;
+
+$alRenderer->setAssetKeys(['p/1/guide.pdf' => 77]);
+
+$alLink = static fn(string $text, array $attrs): array => ['type' => 'text', 'text' => $text, 'marks' => [['type' => 'link', 'attrs' => $attrs]]];
+$alAsset = ['asset' => 'p/1/guide.pdf', 'href' => 'https://old.test/guide.pdf'];
+$alAnchor = '<a href="{asset:77:url}">Guide</a>';
+
+check('top-level body (renderDocument): asset link → {asset:ID:url}, not run through safeHref', '<p>' . $alAnchor . '</p>', $alRenderer->renderDocument([['type' => 'paragraph', 'content' => [$alLink('Guide', $alAsset)]]]));
+check('asset link with no href key resolves too', '<p>' . $alAnchor . '</p>', $alRenderer->renderDocument([['type' => 'paragraph', 'content' => [$alLink('Guide', ['asset' => 'p/1/guide.pdf'])]]]));
+check('renderDocument list: asset link resolves', '<ul><li>' . $alAnchor . '</li></ul>', $alRenderer->renderDocument([['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [['type' => 'paragraph', 'content' => [$alLink('Guide', $alAsset)]]]]]]]));
+check(
+    'renderDocument table cell: asset link resolves',
+    '<table><tbody><tr><td>' . $alAnchor . '</td></tr></tbody></table>',
+    $alRenderer->renderDocument([['type' => 'table', 'content' => [['type' => 'tableRow', 'content' => [['type' => 'tableCell', 'content' => [['type' => 'paragraph', 'content' => [$alLink('Guide', $alAsset)]]]]]]]]]),
+);
+check('renderDocument blockquote: asset link resolves', '<blockquote><p>' . $alAnchor . '</p></blockquote>', $alRenderer->renderDocument([['type' => 'blockquote', 'content' => [['type' => 'paragraph', 'content' => [$alLink('Guide', $alAsset)]]]]]));
+check('render() paragraph: asset link resolves', '<p>' . $alAnchor . '</p>', $alRenderer->render([['type' => 'paragraph', 'content' => [$alLink('Guide', $alAsset)]]]));
+check('render() list (itemContents): asset link resolves', '<ul><li>' . $alAnchor . '</li></ul>', $alRenderer->render([['type' => 'list', 'items' => ['Guide'], 'itemContents' => [[$alLink('Guide', $alAsset)]]]]));
+check(
+    'render() table (cellContents): asset link resolves',
+    '<table><tbody><tr><td>' . $alAnchor . '</td></tr></tbody></table>',
+    $alRenderer->render([['type' => 'table', 'tableRows' => [['cells' => ['Guide'], 'cellContents' => [[$alLink('Guide', $alAsset)]]]]]]),
+);
+check('renderInlineContent: asset link resolves', $alAnchor, $alRenderer->renderInlineContent([$alLink('Guide', $alAsset)]));
+check('renderSegmented html run: asset link resolves', [['html' => '<p>' . $alAnchor . '</p>']], $alRenderer->renderSegmented([['type' => 'paragraph', 'content' => [$alLink('Guide', $alAsset)]]]));
+
+// Through a Matrix block (MatrixBuilder 'text' block).
+$alBuilder = new \matrixcreate\contentiqimporter\services\MatrixBuilder();
+$alBuilder->prepare(['blockOverrides' => []]);
+$alBuilder->entryTypeFieldProbe = static fn(string $entryType, string $handle): bool => $entryType === 'text' && $handle === 'richText';
+$alBuilt = $alBuilder->build([['type' => 'text', 'id' => 'b1', 'fields' => ['columns' => 'singleColumn', 'nodes' => [['type' => 'paragraph', 'content' => [$alLink('Guide', $alAsset)]]]]]]);
+check('Matrix text block: richText carries {asset:ID:url}', '<p>' . $alAnchor . '</p>', $alBuilt['matrixData']['new1']['fields']['richText'] ?? null);
+
+// Stale-map guard: importPage()/_importCollectionChild() clear the map first,
+// even when they return early (here: a page with no usable document).
+$alRenderer->setAssetKeys(['stale/key' => 9]);
+callPrivate($importService, 'importPage', [[]]);
+check('importPage clears a stale asset map on entry', null, $alRenderer->assetIdForKey('stale/key'));
+$alRenderer->setAssetKeys(['stale/key' => 9]);
+try {
+    callPrivate($importService, '_importCollectionChild', [[], 'x', [], true, []]);
+} catch (\Throwable $e) {
+}
+check('_importCollectionChild clears a stale asset map on entry', null, $alRenderer->assetIdForKey('stale/key'));
+$alRenderer->setAssetKeys(['p/1/guide.pdf' => 77]);
+
+// Unresolved / dry run fall back.
+check('unresolved asset key falls back to the href', '<a href="https://old.test/x.pdf">Guide</a>', $alRenderer->renderInlineContent([$alLink('Guide', ['asset' => 'p/1/unknown.pdf', 'href' => 'https://old.test/x.pdf'])]));
+check('unresolved asset key and no href → plain text, no anchor', 'Guide', $alRenderer->renderInlineContent([$alLink('Guide', ['asset' => 'p/1/unknown.pdf'])]));
+check('unresolved fallback href still goes through safeHref', '<a href="#">Guide</a>', $alRenderer->renderInlineContent([$alLink('Guide', ['asset' => 'p/1/unknown.pdf', 'href' => 'javascript:alert(1)'])]));
+check('link without asset is unchanged', '<a href="https://a.test/">Guide</a>', $alRenderer->renderInlineContent([$alLink('Guide', ['href' => 'https://a.test/'])]));
+$alRenderer->setAssetKeys([]);
+check('dry run (empty map): asset link falls back to the href', '<a href="https://old.test/guide.pdf">Guide</a>', $alRenderer->renderInlineContent([$alLink('Guide', $alAsset)]));
+check('dry run (empty map): no href → plain text', 'Guide', $alRenderer->renderInlineContent([$alLink('Guide', ['asset' => 'p/1/guide.pdf'])]));
+$alRenderer->setAssetKeys(['p/1/guide.pdf' => 77]);
+
+// Inline rich-text buttons.
+check('inline ctaButton with resolved asset → {asset:ID:url} href', '<p><a href="{asset:77:url}" class="btn btn-primary not-prose">Get it</a></p>', $alRenderer->render([['type' => 'ctaButton', 'label' => 'Get it', 'url' => null, 'asset' => 'p/1/guide.pdf']]));
+check('inline ctaButton with no asset keeps its url', '<p><a href="/x" class="btn btn-primary not-prose">Get it</a></p>', $alRenderer->render([['type' => 'ctaButton', 'label' => 'Get it', 'url' => '/x']]));
+check('renderSegmented carries asset on a button, only when set', [['buttons' => [['label' => 'Get it', 'url' => '', 'target' => null, 'asset' => 'p/1/guide.pdf']]]], $alRenderer->renderSegmented([['type' => 'ctaButton', 'label' => 'Get it', 'url' => null, 'asset' => 'p/1/guide.pdf']]));
+check('renderSegmented: no-asset button shape unchanged', [['buttons' => [['label' => 'Go', 'url' => '/x', 'target' => null]]]], $alRenderer->renderSegmented([['type' => 'ctaButton', 'label' => 'Go', 'url' => '/x']]));
+
+// Hyper buttons.
+$alAssetLink = [
+    'type'      => 'verbb\\hyper\\links\\Asset',
+    'handle'    => 'default-verbb-hyper-links-asset',
+    'linkValue' => [77],
+    'linkText'  => 'Get it',
+    'linkClass' => 'btn btn-primary',
+    'newWindow' => false,
+];
+$alMatrix = callPrivate($alBuilder, '_buildActionButtonsMatrix', [[['type' => 'ctaButton', 'label' => 'Get it', 'url' => null, 'asset' => 'p/1/guide.pdf']]]);
+check('MatrixBuilder button with a resolved asset → Hyper Asset link', [$alAssetLink], $alMatrix['new1']['fields']['actionButton'] ?? null);
+$alMatrix = callPrivate($alBuilder, '_buildActionButtonsMatrix', [[['type' => 'ctaButton', 'label' => 'Get it', 'url' => '/x']]]);
+check('MatrixBuilder button without asset stays a Url link', 'verbb\\hyper\\links\\Url', $alMatrix['new1']['fields']['actionButton'][0]['type'] ?? null);
+$alMatrix = callPrivate($alBuilder, '_buildActionButtonsMatrix', [[['type' => 'ctaButton', 'label' => 'Get it', 'url' => null, 'asset' => 'p/1/unknown.pdf']]]);
+check('MatrixBuilder button with an unresolved asset keeps the Url link (inert placeholder)', ['verbb\\hyper\\links\\Url', 'https://'], [$alMatrix['new1']['fields']['actionButton'][0]['type'] ?? null, $alMatrix['new1']['fields']['actionButton'][0]['linkValue'] ?? null]);
+check('asset-only button (no label, no url) is not skipped', true, isset(callPrivate($alBuilder, '_buildActionButtonsMatrix', [[['type' => 'ctaButton', 'label' => '', 'url' => null, 'asset' => 'p/1/guide.pdf']]])['new1']));
+$alHyper = callPrivate($alBuilder, '_handleHyperButton', ['hyperButton', ['label' => 'Get it', 'url' => null, 'target' => null, 'asset' => 'p/1/guide.pdf']]);
+check('block button (hyperButton handle) with asset → Hyper Asset link', [$alAssetLink], $alHyper['hyperButton'] ?? null);
+$alHyper = callPrivate($alBuilder, '_handleStandaloneCardLink', ['cardLink', ['label' => 'Get it', 'url' => null, 'asset' => 'p/1/guide.pdf']]);
+check('card button with asset → Hyper Asset link', [$alAssetLink], $alHyper['cardLink'] ?? null);
+check('ImportService CTA/hero buttons with asset → Hyper Asset link', [$alAssetLink], callPrivate($importService, '_buildActionButtons', [[['label' => 'Get it', 'url' => null, 'asset' => 'p/1/guide.pdf']]])['new1']['fields']['actionButton'] ?? null);
+check('ImportService buttons without asset stay Url links', 'verbb\\hyper\\links\\Url', callPrivate($importService, '_buildActionButtons', [[['label' => 'Go', 'url' => '/x']]])['new1']['fields']['actionButton'][0]['type'] ?? null);
+check('LinkHelper::hyperAssetLink honours target _blank', true, \matrixcreate\contentiqimporter\helpers\LinkHelper::hyperAssetLink('x', 5, '_blank')['newWindow']);
+
+// linked_assets[] import.
+$alData    = [
+    'assets'        => [],
+    'files'         => [],
+    'linked_assets' => [
+        ['key' => 'p/1/guide.pdf', 'url' => 'https://x.test/guide.pdf', 'filename' => 'guide.pdf', 'mime' => 'application/pdf', 'folder' => 'Somewhere'],
+        ['key' => 'p/1/pic.jpg', 'url' => 'https://x.test/pic.jpg', 'filename' => 'pic.jpg', 'mime' => 'image/jpeg', 'folder' => null],
+    ],
+];
+$alTargets = ['pageFolder' => 'contentiq/home', 'isSitemap' => true, 'documentsReady' => true, 'warnings' => []];
+$alResult  = callPrivate($importService, '_importPageAssets', [$alData, $alTargets, false]);
+check('linked_assets[]: non-image → importFile, image → importFromField, both keepInPlace', [['importFile', true], ['importFromField', true]], array_map(fn($c) => [$c['method'], $c['keepInPlace']], $alImages->calls));
+check('linked_assets[]: item folder is ignored (no folderPathOverride)', [null, null], array_column($alImages->calls, 'folder'));
+check('linked_assets[]: ids join the key map', ['p/1/guide.pdf' => 600, 'p/1/pic.jpg' => 500], $alResult['assetIds']);
+check('linked_assets[]: counted separately, files[] untouched', [['created' => 1, 'reused' => 1, 'relocated' => 0, 'failed' => 0], ['created' => 0, 'reused' => 0, 'relocated' => 0, 'failed' => 0]], [$alResult['linkedAssets'], $alResult['pageFiles']]);
+
+$alImages->calls = [];
+$alResult = callPrivate($importService, '_importPageAssets', [$alData, $alTargets, true]);
+check('linked_assets[] dry run: no ids, nothing mapped, no warnings', [[], []], [$alResult['assetIds'], $alResult['warnings']]);
+
+$alResult = callPrivate($importService, '_importPageAssets', [['linked_assets' => [['key' => 'k', 'url' => 'https://x.test/a.pdf', 'mime' => 'application/pdf']]], ['pageFolder' => 'c', 'isSitemap' => false, 'documentsReady' => false, 'warnings' => ['Documents volume missing']], false]);
+check('linked_assets[]: documents volume unavailable → failed, no import attempted', [1, ['Documents volume missing']], [$alResult['linkedAssets']['failed'], $alResult['warnings']]);
+
+$alResult = callPrivate($importService, '_importPageAssets', [['files' => [['key' => 'f1', 'url' => 'https://x.test/f.pdf', 'mime' => 'application/pdf']]], ['pageFolder' => 'c', 'isSitemap' => false, 'documentsReady' => true, 'warnings' => []], false]);
+check('files[] keys now join the asset-id map', ['f1' => 600], $alResult['assetIds']);
+
+// ImageImportService: keepInPlace forces relocate off and skips the legacy folder.
+$alImgSrc = file_get_contents(__DIR__ . '/../src/services/ImageImportService.php');
+check('ImageImportService: keepInPlace disables relocation and the legacy-folder fallback', true, str_contains($alImgSrc, '$relocate   = !$keepInPlace && (') && str_contains($alImgSrc, '$legacyPath = $keepInPlace ? null :'));
+
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $previousAlPlugin;
 
 // -----------------------------------------------------------------------------
 // Summary.

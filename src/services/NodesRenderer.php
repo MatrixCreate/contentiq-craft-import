@@ -49,8 +49,53 @@ use yii\base\Component;
  */
 class NodesRenderer extends Component
 {
+    // Properties
+    // =========================================================================
+
+    /**
+     * ContentiQ storage key => Craft asset id, for resolving the `asset` key a
+     * link mark or button carries (schema 1.7.0 asset links). Set once per page
+     * by ImportService after the page's assets[]/files[]/linked_assets[] are
+     * imported, and read by every render path through `_wrapLink()` /
+     * `_renderCtaButton()` — which is why it lives on the instance rather than
+     * being threaded through each recursive render method. Empty on a dry run
+     * (no ids exist yet), which makes every asset link fall back cleanly.
+     *
+     * @var array<string, int>
+     */
+    private array $_assetKeys = [];
+
     // Public Methods
     // =========================================================================
+
+    /**
+     * Replaces the key => Craft asset id map used to resolve asset links.
+     *
+     * @param array<string, int> $assetKeys
+     * @return void
+     */
+    public function setAssetKeys(array $assetKeys): void
+    {
+        $this->_assetKeys = $assetKeys;
+    }
+
+    /**
+     * Resolves a ContentiQ storage key to a Craft asset id, or null when the
+     * key is empty/unknown (dry run, failed import, missing from the page).
+     *
+     * @param mixed $key
+     * @return int|null
+     */
+    public function assetIdForKey(mixed $key): ?int
+    {
+        if (!is_string($key) || $key === '') {
+            return null;
+        }
+
+        $id = $this->_assetKeys[$key] ?? null;
+
+        return $id !== null && (int)$id > 0 ? (int)$id : null;
+    }
 
     /**
      * Renders an array of ContentIQ nodes to an HTML string.
@@ -145,15 +190,22 @@ class NodesRenderer extends Component
             if (($node['type'] ?? '') === 'ctaButton') {
                 $label = (string)($node['label'] ?? '');
                 $url   = (string)($node['url'] ?? '');
+                $asset = (string)($node['asset'] ?? '');
 
-                if ($label === '' && $url === '') {
+                if ($label === '' && $url === '' && $asset === '') {
                     // Contributes nothing — not a boundary either, so
                     // surrounding prose stays in one html run.
                     continue;
                 }
 
                 $flushHtml();
-                $buttonRun[] = ['label' => $label, 'url' => $url, 'target' => $node['target'] ?? null];
+                $button = ['label' => $label, 'url' => $url, 'target' => $node['target'] ?? null];
+                if ($asset !== '') {
+                    // Only present for an asset-linked button, so every other
+                    // segment keeps its pre-1.43 shape exactly.
+                    $button['asset'] = $asset;
+                }
+                $buttonRun[] = $button;
                 continue;
             }
 
@@ -202,6 +254,7 @@ class NodesRenderer extends Component
             $html .= $this->_renderCtaButton([
                 'label' => $button['label'] ?? '',
                 'url'   => $button['url'] ?? '',
+                'asset' => $button['asset'] ?? null,
             ]);
         }
 
@@ -978,10 +1031,24 @@ class NodesRenderer extends Component
      */
     private function _wrapLink(array $mark, string $inner): string
     {
-        $safeUrl = UrlSafety::safeHref((string)($mark['attrs']['href'] ?? ''));
-        $href    = htmlspecialchars($safeUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $target  = $mark['attrs']['target'] ?? '';
-        $rel     = $mark['attrs']['rel'] ?? '';
+        $rawHref = (string)($mark['attrs']['href'] ?? '');
+        $assetId = $this->assetIdForKey($mark['attrs']['asset'] ?? null);
+
+        if ($assetId !== null) {
+            // A Craft reference tag, written WITHOUT UrlSafety::safeHref():
+            // it is not a URL until Craft parses it on save, and safeHref
+            // would reduce it to '#'. It is built from an int, never input.
+            $href = "{asset:{$assetId}:url}";
+        } elseif (!empty($mark['attrs']['asset']) && $rawHref === '') {
+            // Asset link that did not resolve and has no fallback address:
+            // keep the text, drop the anchor.
+            return $inner;
+        } else {
+            $href = htmlspecialchars(UrlSafety::safeHref($rawHref), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        }
+
+        $target = $mark['attrs']['target'] ?? '';
+        $rel    = $mark['attrs']['rel'] ?? '';
 
         $attrs = "href=\"{$href}\"";
         if ($target !== '' && $target !== null) {
@@ -1006,7 +1073,12 @@ class NodesRenderer extends Component
     private function _renderCtaButton(array $node): string
     {
         $label = htmlspecialchars($node['label'] ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $url   = htmlspecialchars(UrlSafety::safeHref((string)($node['url'] ?? '')), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $assetId = $this->assetIdForKey($node['asset'] ?? null);
+        // A resolved asset link is a Craft reference tag, deliberately not run
+        // through safeHref() (see _wrapLink()).
+        $url   = $assetId !== null
+            ? "{asset:{$assetId}:url}"
+            : htmlspecialchars(UrlSafety::safeHref((string)($node['url'] ?? '')), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         if ($label === '') {
             return '';

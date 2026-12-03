@@ -46,6 +46,16 @@ and records their key mapping, same idempotency as every other image path.
 This runs for a locked entry too (`ImportService::importPageAssetsOnly()`) —
 asset filing never touches entry content, so it's exempt from the lock.
 
+**`linked_assets[]` (schema 1.7.0, 1.43.0).** The files a page's links and
+buttons point at, same item shape as `files[]`. `_importPageAssets()` imports
+each one AFTER `files[]` with `keepInPlace: true`: an existing asset is reused
+where it is — never relocated, no legacy-folder fallback, item `folder`
+ignored — and a missing one is downloaded into the page folder (non-images via
+the Documents volume, images via the images volume). Counted separately as
+`linkedAssets` on the page result. The `key → asset id` map returned as
+`assetIds` now covers `assets[]`, `files[]` and `linked_assets[]`, and feeds the
+renderer's asset-link resolver (see docs/block-mapping.md "Asset links").
+
 **`assetFolderStrategy`** (`config/contentiq.php`) controls where a page's
 images/files land:
 

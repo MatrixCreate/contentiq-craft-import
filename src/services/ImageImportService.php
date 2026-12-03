@@ -295,9 +295,9 @@ class ImageImportService extends Component
      * @return array{id: int|null, filename: string, reused: bool, relocated: bool, warning: string|null}|null
      *   Returns null if the image field is empty or unusable.
      */
-    public function importFromField(?array $imageField, bool $dryRun = false, ?string $folderPathOverride = null, ?int $maxBytes = null): ?array
+    public function importFromField(?array $imageField, bool $dryRun = false, ?string $folderPathOverride = null, ?int $maxBytes = null, bool $keepInPlace = false): ?array
     {
-        return $this->_importAsset($imageField, $dryRun, true, $folderPathOverride, $maxBytes);
+        return $this->_importAsset($imageField, $dryRun, true, $folderPathOverride, $maxBytes, $keepInPlace);
     }
 
     /**
@@ -309,11 +309,15 @@ class ImageImportService extends Component
      * @param array|null  $fileField          Raw file object from ContentIQ JSON.
      * @param bool        $dryRun             See `importFromField()`.
      * @param string|null $folderPathOverride See `importFromField()`.
+     * @param bool        $keepInPlace        Linked assets (`linked_assets[]`, schema 1.7.0): an asset that
+     *                                        already exists is reused where it is, never relocated, and
+     *                                        the legacy-folder fallback is skipped. A missing one is
+     *                                        still downloaded into the prepared folder.
      * @return array{id: int|null, filename: string, reused: bool, relocated: bool, warning: string|null}|null
      */
-    public function importFile(?array $fileField, bool $dryRun = false, ?string $folderPathOverride = null): ?array
+    public function importFile(?array $fileField, bool $dryRun = false, ?string $folderPathOverride = null, bool $keepInPlace = false): ?array
     {
-        return $this->_importAsset($fileField, $dryRun, false, $folderPathOverride);
+        return $this->_importAsset($fileField, $dryRun, false, $folderPathOverride, null, $keepInPlace);
     }
 
     /**
@@ -614,9 +618,10 @@ class ImageImportService extends Component
      * @param string|null $folderPathOverride Full folder path to target instead of the
      *                                        cached page folder (a per-item ContentIQ sub-folder).
      * @param int|null    $maxBytes           Per-call download cap override, threaded to `_download()`.
+     * @param bool        $keepInPlace        See `importFile()` — never relocate an existing asset.
      * @return array{id: int|null, filename: string, reused: bool, relocated: bool, warning: string|null}|null
      */
-    private function _importAsset(?array $item, bool $dryRun, bool $isImage, ?string $folderPathOverride = null, ?int $maxBytes = null): ?array
+    private function _importAsset(?array $item, bool $dryRun, bool $isImage, ?string $folderPathOverride = null, ?int $maxBytes = null, bool $keepInPlace = false): ?array
     {
         if (empty($item['url'])) {
             return null;
@@ -640,8 +645,10 @@ class ImageImportService extends Component
         }
 
         $volume     = $isImage ? $this->_volume : $this->_documentVolume;
-        $relocate   = $isImage ? $this->_relocate : $this->_documentRelocate;
-        $legacyPath = $isImage ? $this->_legacyFolderPath : $this->_documentLegacyFolderPath;
+        // keepInPlace (linked_assets[]): never relocate, and never go looking
+        // in the legacy flat folder (that fallback exists only to relocate).
+        $relocate   = !$keepInPlace && ($isImage ? $this->_relocate : $this->_documentRelocate);
+        $legacyPath = $keepInPlace ? null : ($isImage ? $this->_legacyFolderPath : $this->_documentLegacyFolderPath);
         $targetFolder = $isImage ? $this->_folder : $this->_documentFolder;
 
         // Volume/folder may be unresolved on a dry run (missing volume, or a

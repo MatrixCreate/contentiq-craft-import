@@ -898,6 +898,22 @@ button's `target` (`LinkHelper::opensInNewWindow()` — true for `'_blank'`,
 case-insensitive/trimmed, or boolean `true`; false otherwise, always emitted
 so a re-sync can clear a previously set flag).
 
+**Asset links (schema 1.7.0).** A button, or a rich-text `link` mark, may carry
+`asset` (a ContentiQ storage key). `NodesRenderer` holds the page's key → Craft
+asset id map (`setAssetKeys()`, filled by `ImportService` from
+`_importPageAssets()`; `assetIdForKey()` reads it) and every render path reads
+it, so a link resolves the same in a body, list, table, `details` or Matrix
+block. A resolved link mark / inline button gets `href="{asset:ID:url}"`,
+deliberately NOT passed through `UrlSafety::safeHref()` (it is a Craft
+reference tag built from an int, not input). Unresolved (unknown key, failed
+import, dry run): fall back to `href`, else plain text with no anchor. Action
+buttons go through `LinkHelper::hyperButtonLink()`: a resolved asset writes
+`verbb\hyper\links\Asset` (`handle: 'default-verbb-hyper-links-asset'`,
+`linkValue: [<asset id>]` — the one-item list Hyper's `ElementLink::setAttributes()`
+normalises to; verified in verbb/hyper 3.0.6 `src/base/ElementLink.php`),
+otherwise the Url link above. The raw `renderDocument()` path has no
+`ctaButton` arm, so a raw-path button is still dropped as before.
+
 **Url links written here don't stay Url links.** When the value ContentiQ
 sent was a root-relative page path (not the inert placeholder above), pass 3
 (the link sweep — [import-pipeline.md](import-pipeline.md#pass-3--link-sweep))

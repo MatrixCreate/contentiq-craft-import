@@ -2,6 +2,20 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.43.0 - 2026-12-03
+
+### Added
+
+- Links to files now survive the import. When an editor in ContentiQ links text or a button to a file in the project (a PDF, say), the link now points at that file in Craft's Assets, so it keeps working after the old address is gone. A file link with no web address at all used to land as a dead link; it is now a proper link.
+- Buttons that point at a file become a Craft asset link (a Hyper "Asset" link) instead of a web address. Buttons without a file are unchanged.
+- Files a page links to are brought into Craft if they are missing, and are never moved. A file already in Craft stays exactly where it is, even if another page files it elsewhere. They land in the Documents volume (images in the images volume).
+- Handles ContentiQ's 1.7.0 export (file links and linked files).
+
+### Notes
+
+- If a linked file can't be imported (or on a dry run), the link falls back to its original address; with no address, only the text is kept. Nothing is left as an empty link.
+- Release the importer before ContentiQ starts sending file links: older importers leave a file link with no address as a dead link.
+
 ## 1.42.0 - 2026-12-02
 
 ### Added
