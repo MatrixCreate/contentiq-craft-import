@@ -2,13 +2,13 @@
 
 Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Durable knowledge belongs in `docs/`, not accumulated here.
 
-## Asset links (2026-12-03, 1.43.0, prepared, not released)
+## Asset links (2026-12-03, 1.43.0, released 2026-12-04)
 
 - Schema 1.7.0 (F1c-4): link marks and buttons may carry `asset` (storage key). `NodesRenderer` holds a per-page key -> asset id map (`setAssetKeys()`, set by `ImportService` after `_importPageAssets()`), used by `_wrapLink()` / `_renderCtaButton()` so every render path resolves it; resolved -> `{asset:ID:url}` (never through `safeHref`), else href, else plain text. Buttons -> `LinkHelper::hyperButtonLink()` (Hyper Asset link, `linkValue: [id]`, else Url link).
 - `linked_assets[]` imported in `_importPageAssets()` with `keepInPlace` (never relocates, ignores `folder`); `files[]` ids now also in the map. Raw-path `ctaButton` is still not rendered by `renderDocument()` (unchanged).
 - Docs: `docs/assets.md`, `docs/block-mapping.md`. Tests in `tests/run-transforms.php`. Pending: real-Craft check that a saved Hyper Asset link and `{asset:ID:url}` in a CKEditor field survive a CP save.
 
-## Tables + details in raw-doc bodies (2026-12-02, 1.42.0, prepared, not released)
+## Tables + details in raw-doc bodies (2026-12-02, 1.42.0, released 2026-12-04)
 
 - `NodesRenderer::_renderDocNode()` gains `table` -> `_renderDocTable()` (thead for leading all-header rows, none if a header rowspan crosses into the body; spans from attrs only, int, clamped 1..100) and `details` -> `_renderDocDetails()` (no summary text -> body only). Tests in `tests/run-transforms.php`.
 - Docs: `docs/block-mapping.md` NodesRenderer section. Pending before release: sync a spanned table + details block into local craft-starter and check the stored HTML after a CP save (purifier/CKEditor can't run here).
