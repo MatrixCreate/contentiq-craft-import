@@ -2,10 +2,10 @@
 
 Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Durable knowledge belongs in `docs/`, not accumulated here.
 
-## Eyebrow style (2026-12-16, 1.44.0, not yet released)
+## Eyebrow style (2026-12-16, 1.44.0, released 2026-12-16)
 
 - Schema 1.8.0: inline `eyebrow` mark -> `<span class="eyebrows">` (`NodesRenderer::_wrapMark()`); a paragraph whose every text run carries it gets ONE outer span around the whole line (`_renderParagraphInline()`, used by both `render()` and `renderDocument()` paragraph paths, mark stripped from the runs), partial coverage falls back to per-run wrapping; hero `fields.eyebrow` (plain text) -> `<p><span class="eyebrows">…</span></p>` before the `<hN>` in the heading's own field (`_buildHeroInnerFields()`), escaped, absent/blank = unchanged. No schema-version gate exists in the importer, nothing to bump.
-- Docs: `docs/block-mapping.md`. Tests in `tests/run-transforms.php` (676 pass); a hero eyebrow with no heading is emitted alone. VERSION + CHANGELOG at 1.44.0; not tagged.
+- Docs: `docs/block-mapping.md`. Tests in `tests/run-transforms.php` (676 pass); a hero eyebrow with no heading is emitted alone. VERSION + CHANGELOG at 1.44.0; tagged, GitHub release and Packagist 1.44.0 live.
 
 ## Asset links (2026-12-03, 1.43.0, released 2026-12-04)
 
