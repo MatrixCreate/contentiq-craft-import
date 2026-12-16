@@ -898,6 +898,20 @@ button's `target` (`LinkHelper::opensInNewWindow()` — true for `'_blank'`,
 case-insensitive/trimmed, or boolean `true`; false otherwise, always emitted
 so a re-sync can clear a previously set flag).
 
+**Eyebrow (schema 1.8.0).** ContentiQ's `eyebrow` text style is a whole paragraph
+directly above a heading, and lands in Craft as `<p><span class="eyebrows">…</span></p>`
+(plural class; the starter's CKEditor "Eyebrows" style). Two wire shapes:
+an inline `{"type":"eyebrow"}` mark on text runs (`NodesRenderer::_renderParagraphInline()`, used by BOTH paragraph paths: `render()`/`renderSegmented()` via `_renderParagraph()` for page text and body-text blocks, and `renderDocument()` via `_renderDocNode()` for collection children: ContentiQ marks every run, so when all
+text runs of a paragraph carry it, ONE span wraps the whole line with other marks
+inside; partial coverage falls back to per-run `_wrapMark()` wrapping), and, for the hero only, a plain-text top-level
+`fields.eyebrow` (NOT included in `body`). `_buildHeroInnerFields()` renders it,
+HTML-escaped, immediately before the `<hN>` in the SAME field as the heading
+(`heading` in the ContentBlock shape, `heroTitle` flat; the starter's Page Heading
+(H1) CKEditor field, whose config has the Eyebrows style). Empty or blank ⇒ output
+identical to before. With an eyebrow but no (or an empty) heading, the eyebrow paragraph is emitted alone in the heading field. The importer does not read or gate on the export schema
+version, so no version check changed. The target CKEditor config must carry the
+Eyebrows style or CKEditor strips the class on the next CP save.
+
 **Asset links (schema 1.7.0).** A button, or a rich-text `link` mark, may carry
 `asset` (a ContentiQ storage key). `NodesRenderer` holds the page's key → Craft
 asset id map (`setAssetKeys()`, filled by `ImportService` from

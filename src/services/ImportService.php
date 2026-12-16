@@ -2746,6 +2746,14 @@ class ImportService extends Component
         $fields      = $heroBlock['fields'] ?? [];
         $innerFields = [];
 
+        // Optional eyebrow line (schema 1.8.0): a plain-text paragraph rendered
+        // immediately above the heading, in the heading's own CKEditor field.
+        $eyebrowHtml = '';
+        if (isset($fields['eyebrow']) && is_string($fields['eyebrow']) && trim($fields['eyebrow']) !== '') {
+            $eyebrowText = htmlspecialchars($fields['eyebrow'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $eyebrowHtml = "<p><span class=\"eyebrows\">{$eyebrowText}</span></p>";
+        }
+
         // heading → <h1> CKEditor HTML
         if (isset($fields['heading'])) {
             $heading = $fields['heading'];
@@ -2755,11 +2763,16 @@ class ImportService extends Component
                 $inner = isset($heading['content']) && is_array($heading['content'])
                     ? ContentIQImporter::$plugin->nodes->renderInlineContent($heading['content'])
                     : htmlspecialchars((string)$heading['text'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-                $innerFields['heading'] = "<h{$level}>{$inner}</h{$level}>";
+                $innerFields['heading'] = "{$eyebrowHtml}<h{$level}>{$inner}</h{$level}>";
             } elseif (is_string($heading) && $heading !== '') {
                 $text = htmlspecialchars($heading, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-                $innerFields['heading'] = "<h1>{$text}</h1>";
+                $innerFields['heading'] = "{$eyebrowHtml}<h1>{$text}</h1>";
             }
+        }
+
+        // Eyebrow with no usable heading: keep the line on its own in the heading field.
+        if ($eyebrowHtml !== '' && !isset($innerFields['heading'])) {
+            $innerFields['heading'] = $eyebrowHtml;
         }
 
         // richText → optional subheading + body text.

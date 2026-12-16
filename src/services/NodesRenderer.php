@@ -445,7 +445,7 @@ class NodesRenderer extends Component
 
         return match ($type) {
             'heading'        => $this->_renderDocHeading($node),
-            'paragraph'      => '<p>' . $this->_renderInlineContent($node['content'] ?? []) . '</p>',
+            'paragraph'      => '<p>' . $this->_renderParagraphInline($node['content'] ?? []) . '</p>',
             'blockquote'     => $this->_renderDocBlockquote($node),
             'bulletList'     => $this->_renderDocList($node, 'ul'),
             'orderedList'    => $this->_renderDocList($node, 'ol'),
@@ -809,7 +809,7 @@ class NodesRenderer extends Component
     private function _renderParagraph(array $node): string
     {
         $inner = isset($node['content']) && is_array($node['content'])
-            ? $this->_renderInlineContent($node['content'])
+            ? $this->_renderParagraphInline($node['content'])
             : htmlspecialchars($node['text'] ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         return "<p>{$inner}</p>";
@@ -969,6 +969,51 @@ class NodesRenderer extends Component
     }
 
     /**
+     * Renders a paragraph's inline content, wrapping the whole line once when
+     * it is an eyebrow.
+     *
+     * ContentiQ puts the `eyebrow` mark on EVERY text run of an eyebrow
+     * paragraph, but Craft needs ONE `<span class="eyebrows">` around the
+     * paragraph's content, with the other marks (bold, links) inside it. When
+     * every text run carries the mark it is stripped from the runs and the
+     * joined result is wrapped once. Hard breaks are ignored for the check. If
+     * only some runs carry it (should not occur) the normal per-run wrapping
+     * applies.
+     *
+     * @param array $inlineNodes
+     * @return string
+     */
+    private function _renderParagraphInline(array $inlineNodes): string
+    {
+        $runs = array_filter($inlineNodes, static fn($n) => ($n['type'] ?? '') !== 'hardBreak');
+
+        $allEyebrow = $runs !== [];
+        foreach ($runs as $run) {
+            $types = array_column($run['marks'] ?? [], 'type');
+            if (!in_array('eyebrow', $types, true)) {
+                $allEyebrow = false;
+                break;
+            }
+        }
+
+        if (!$allEyebrow) {
+            return $this->_renderInlineContent($inlineNodes);
+        }
+
+        foreach ($inlineNodes as &$node) {
+            if (isset($node['marks'])) {
+                $node['marks'] = array_values(array_filter(
+                    $node['marks'],
+                    static fn($m) => ($m['type'] ?? '') !== 'eyebrow',
+                ));
+            }
+        }
+        unset($node);
+
+        return '<span class="eyebrows">' . $this->_renderInlineContent($inlineNodes) . '</span>';
+    }
+
+    /**
      * Renders an InlineNode array to an HTML string.
      *
      * Handles text nodes (with marks) and hardBreak nodes. Marks are applied
@@ -1017,6 +1062,7 @@ class NodesRenderer extends Component
             'strike'    => "<s>{$inner}</s>",
             'underline' => "<u>{$inner}</u>",
             'smaller'   => "<span class=\"smaller\">{$inner}</span>",
+            'eyebrow'   => "<span class=\"eyebrows\">{$inner}</span>",
             'link'      => $this->_wrapLink($mark, $inner),
             default     => $inner,
         };

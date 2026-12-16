@@ -2,6 +2,18 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.44.0 - 2026-12-16
+
+### Added
+
+- The new ContentiQ "eyebrow" text style comes through to Craft. A line marked as an eyebrow in body text becomes the starter's Eyebrows style (`<span class="eyebrows">`).
+- A hero's eyebrow line is placed directly above the hero heading, in the same heading field.
+- Handles ContentiQ's 1.8.0 export.
+
+### Notes
+
+- The Craft CKEditor config for the field needs the Eyebrows style, or Craft drops it on the next save. The starter's content and article configs now have it.
+
 ## 1.43.0 - 2026-12-03
 
 ### Added

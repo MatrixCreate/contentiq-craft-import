@@ -2713,6 +2713,178 @@ check(
 );
 
 // -----------------------------------------------------------------------------
+// Eyebrow (schema 1.8.0): inline 'eyebrow' mark -> <span class="eyebrows">
+// (the starter's CKEditor "Eyebrows" style; note the plural class), and the
+// hero payload's plain-text `eyebrow` key -> a paragraph directly above the
+// heading, in the heading's own field.
+// -----------------------------------------------------------------------------
+echo "\nNodesRenderer — eyebrow mark\n";
+
+check(
+    'paragraph: whole run carries the eyebrow mark',
+    '<p><span class="eyebrows">Our services</span></p>',
+    $nodesRenderer->renderDocument([
+        [
+            'type'    => 'paragraph',
+            'content' => [
+                ['type' => 'text', 'text' => 'Our services', 'marks' => [['type' => 'eyebrow']]],
+            ],
+        ],
+    ]),
+);
+
+check(
+    'paragraph: eyebrow on every run gives ONE outer span, bold inside',
+    '<p><span class="eyebrows">Our <strong>best</strong> work</span></p>',
+    $nodesRenderer->renderDocument([
+        [
+            'type'    => 'paragraph',
+            'content' => [
+                ['type' => 'text', 'text' => 'Our ', 'marks' => [['type' => 'eyebrow']]],
+                ['type' => 'text', 'text' => 'best', 'marks' => [['type' => 'bold'], ['type' => 'eyebrow']]],
+                ['type' => 'text', 'text' => ' work', 'marks' => [['type' => 'eyebrow']]],
+            ],
+        ],
+    ]),
+);
+
+check(
+    'paragraph: eyebrow with a link inside sits in the single span',
+    '<p><span class="eyebrows">See <a href="https://example.com/x">our work</a></span></p>',
+    $nodesRenderer->renderDocument([
+        [
+            'type'    => 'paragraph',
+            'content' => [
+                ['type' => 'text', 'text' => 'See ', 'marks' => [['type' => 'eyebrow']]],
+                ['type' => 'text', 'text' => 'our work', 'marks' => [['type' => 'eyebrow'], ['type' => 'link', 'attrs' => ['href' => 'https://example.com/x']]]],
+            ],
+        ],
+    ]),
+);
+
+check(
+    'paragraph: eyebrow on only SOME runs falls back to per-run wrapping',
+    '<p><span class="eyebrows">Our </span>work</p>',
+    $nodesRenderer->renderDocument([
+        [
+            'type'    => 'paragraph',
+            'content' => [
+                ['type' => 'text', 'text' => 'Our ', 'marks' => [['type' => 'eyebrow']]],
+                ['type' => 'text', 'text' => 'work'],
+            ],
+        ],
+    ]),
+);
+
+echo "\nNodesRenderer::render() — eyebrow paragraphs (page text / body-text blocks)\n";
+
+$eb = ['type' => 'eyebrow'];
+check(
+    'render(): eyebrow + bold gives ONE outer span',
+    '<p><span class="eyebrows">Our <strong>best</strong> work</span></p>',
+    $nodesRenderer->render([[
+        'type'    => 'paragraph',
+        'content' => [
+            ['type' => 'text', 'text' => 'Our ', 'marks' => [$eb]],
+            ['type' => 'text', 'text' => 'best', 'marks' => [['type' => 'bold'], $eb]],
+            ['type' => 'text', 'text' => ' work', 'marks' => [$eb]],
+        ],
+    ]]),
+);
+check(
+    'render(): eyebrow + link sits in the single span',
+    '<p><span class="eyebrows">See <a href="https://example.com/x">our work</a></span></p>',
+    $nodesRenderer->render([[
+        'type'    => 'paragraph',
+        'content' => [
+            ['type' => 'text', 'text' => 'See ', 'marks' => [$eb]],
+            ['type' => 'text', 'text' => 'our work', 'marks' => [$eb, ['type' => 'link', 'attrs' => ['href' => 'https://example.com/x']]]],
+        ],
+    ]]),
+);
+check(
+    'render(): partial eyebrow coverage falls back to per-run wrapping',
+    '<p><span class="eyebrows">Our </span>work</p>',
+    $nodesRenderer->render([[
+        'type'    => 'paragraph',
+        'content' => [
+            ['type' => 'text', 'text' => 'Our ', 'marks' => [$eb]],
+            ['type' => 'text', 'text' => 'work'],
+        ],
+    ]]),
+);
+
+foreach (['renderDocument' => 'renderDocument()', 'render' => 'render()'] as $method => $label) {
+    check(
+        "{$label}: mid-line hardBreak stays inside the single eyebrow span",
+        '<p><span class="eyebrows">Line one<br>Line two</span></p>',
+        $nodesRenderer->{$method}([[
+            'type'    => 'paragraph',
+            'content' => [
+                ['type' => 'text', 'text' => 'Line one', 'marks' => [$eb]],
+                ['type' => 'hardBreak'],
+                ['type' => 'text', 'text' => 'Line two', 'marks' => [$eb]],
+            ],
+        ]]),
+    );
+    check(
+        "{$label}: empty paragraph is not an eyebrow",
+        '<p></p>',
+        $nodesRenderer->{$method}([['type' => 'paragraph', 'content' => []]]),
+    );
+    check(
+        "{$label}: hardBreak-only paragraph is not an eyebrow",
+        '<p><br></p>',
+        $nodesRenderer->{$method}([['type' => 'paragraph', 'content' => [['type' => 'hardBreak']]]]),
+    );
+}
+
+echo "\nHero — eyebrow line\n";
+
+$eyebrowHeroBlock = [
+    'fields' => [
+        'eyebrow'    => 'Tom & <Jerry>',
+        'heading'    => ['level' => 1, 'text' => 'Welcome'],
+        'subheading' => ['level' => 2, 'text' => 'Subtitle'],
+        'body'       => 'Body text.',
+    ],
+];
+$eyebrowHero = callPrivate($importService, '_buildHeroInnerFields', [$eyebrowHeroBlock, false]);
+check(
+    'hero eyebrow: escaped paragraph sits before the h1 in the heading field',
+    '<p><span class="eyebrows">Tom &amp; &lt;Jerry&gt;</span></p><h1>Welcome</h1>',
+    $eyebrowHero['heading'] ?? null,
+);
+check('hero eyebrow: richText untouched', '<h2>Subtitle</h2><p>Body text.</p>', $eyebrowHero['richText'] ?? null);
+
+$eyebrowHeroString = callPrivate($importService, '_buildHeroInnerFields', [['fields' => ['eyebrow' => 'Hi', 'heading' => 'Plain']], false]);
+check(
+    'hero eyebrow: also precedes a plain-string heading',
+    '<p><span class="eyebrows">Hi</span></p><h1>Plain</h1>',
+    $eyebrowHeroString['heading'] ?? null,
+);
+
+$eyebrowOnlyHero = callPrivate($importService, '_buildHeroInnerFields', [['fields' => ['eyebrow' => 'Solo & co']], false]);
+check(
+    'hero eyebrow with no heading: emitted alone in the heading field',
+    '<p><span class="eyebrows">Solo &amp; co</span></p>',
+    $eyebrowOnlyHero['heading'] ?? null,
+);
+$eyebrowEmptyHeadingHero = callPrivate($importService, '_buildHeroInnerFields', [['fields' => ['eyebrow' => 'Solo', 'heading' => '']], false]);
+check(
+    'hero eyebrow with empty heading: emitted alone in the heading field',
+    '<p><span class="eyebrows">Solo</span></p>',
+    $eyebrowEmptyHeadingHero['heading'] ?? null,
+);
+
+unset($eyebrowHeroBlock['fields']['eyebrow']);
+$noEyebrowHero = callPrivate($importService, '_buildHeroInnerFields', [$eyebrowHeroBlock, false]);
+check('hero without eyebrow: heading unchanged', '<h1>Welcome</h1>', $noEyebrowHero['heading'] ?? null);
+
+$blankEyebrowHero = callPrivate($importService, '_buildHeroInnerFields', [['fields' => ['eyebrow' => '  ', 'heading' => 'Plain']], false]);
+check('hero blank eyebrow: heading unchanged', '<h1>Plain</h1>', $blankEyebrowHero['heading'] ?? null);
+
+// -----------------------------------------------------------------------------
 // NodesRenderer — horizontalRule is a ContentiQ layout aide and must NEVER
 // reach the CMS. The app now strips these at export, but renderDocument()
 // (the raw-ProseMirror collection-child path) skips them defensively too, for
