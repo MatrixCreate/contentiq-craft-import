@@ -4226,6 +4226,12 @@ class ImportService extends Component
         }
 
         if ($dryRun) {
+            // Remember what the real run would create, so a link-only host
+            // later in this run relates to it instead of being left out.
+            if ($existingId === null) {
+                $this->_dryRunSharedCreated[$sharedId] = true;
+            }
+
             $result['success'] = true;
 
             return $result;
@@ -5179,6 +5185,7 @@ class ImportService extends Component
         $this->_globalCtaResolvedThisRun = true;
 
         $globalSet->setFieldValue($ctaFieldHandle, [$entry->id]);
+        $this->_clearGlobalCtaVariable($globalSet, $config);
 
         if (Craft::$app->getElements()->saveElement($globalSet, false)) {
             // The relation just changed — clear the memo so
@@ -5190,6 +5197,27 @@ class ImportService extends Component
             $errors = implode(', ', $globalSet->getFirstErrors());
             $result['warnings'][] = "Failed to relate global CTA entry to '{$globalSetHandle}': {$errors}";
             Craft::warning("ContentIQImporter: global CTA relation save failed: {$errors}", __METHOD__);
+        }
+    }
+
+    /**
+     * A non-shared global CTA takes the slot: blank the variable text fields so
+     * a previous shared CTA's value never rides along. Missing fields are fine.
+     *
+     * @param \craft\elements\GlobalSet $globalSet
+     * @param array $config
+     * @return void
+     */
+    private function _clearGlobalCtaVariable($globalSet, array $config): void
+    {
+        $layout = $globalSet->getFieldLayout();
+
+        foreach (['globalCtaVariableValueField' => 'globalCtaVariableValue', 'globalCtaVariableSourceField' => 'globalCtaVariableSource'] as $key => $default) {
+            $handle = $config[$key] ?? $default;
+
+            if ($layout?->getFieldByHandle($handle) !== null) {
+                $globalSet->setFieldValue($handle, '');
+            }
         }
     }
 

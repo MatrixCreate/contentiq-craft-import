@@ -4901,6 +4901,37 @@ foreach ($dryScenarios as $label => [$blocks, $existing]) {
 }
 check('dry run: decisions are non-trivial (two globals → create, slot, create, discard)', ['create', 'slot', 'create', 'discard'], array_map(fn($d) => $d['action'], runDecisions([$two[0]['blocks'][0], $two[1]['blocks'][0]], true)[0]));
 
+// A CTA page followed by a link-only host on a fresh CMS: dry == real.
+$linkAfterPage = $linkOnly;
+$linkAfterPage['fields']['shared_id'] = 'cta-page-101';
+$pageThenHost = static function (bool $dry) use ($ctaEntry, $linkAfterPage): array {
+    $svc = newSharedService();
+    $svc->importPage($ctaEntry, $dry);
+    $matrix = ['new0' => ['type' => 'callToAction', 'fields' => [], '_cta' => true]];
+    $cons   = ['new0' => ['R-0']];
+    $res    = ['warnings' => []];
+    callPrivate($svc, '_resolveCtaBlocks', [&$matrix, &$cons, [$linkAfterPage], &$res, $dry, 1]);
+
+    return [$res['sharedCtaDecisions'] ?? [], count($res['warnings'])];
+};
+check('dry run == real run: CTA page then link-only host on a fresh CMS', $pageThenHost(false), $pageThenHost(true));
+check('CTA page then link-only host: host relates (not left out)', [[['shared_id' => 'cta-page-101', 'action' => 'relate']], 0], $pageThenHost(true));
+
+// A non-shared global CTA taking the slot clears the variable fields.
+$gsLayout = new class {
+    public function getFieldByHandle($h) { return in_array($h, ['globalCtaVariableValue', 'globalCtaVariableSource'], true) ? new stdClass() : null; }
+};
+$gs = new class($gsLayout) {
+    public array $set = [];
+    public function __construct(public $layout) {}
+    public function getFieldLayout() { return $this->layout; }
+    public function setFieldValue($h, $v) { $this->set[$h] = $v; }
+};
+callPrivate(newSharedService(), '_clearGlobalCtaVariable', [$gs, []]);
+check('non-shared global takes the slot: variable value and source cleared', ['globalCtaVariableValue' => '', 'globalCtaVariableSource' => ''], $gs->set);
+check('ImportPagesJob locked branch also keeps CTA slug out of the map', true, str_contains(file_get_contents(__DIR__ . '/../src/jobs/ImportPagesJob.php'), "if (\$pageSlug !== '' && \$contentType !== SharedCta::CONTENT_TYPE)"));
+check('import --file keeps CTA pages out of slug map and hierarchy', 3, substr_count(file_get_contents(__DIR__ . '/../src/console/controllers/ImportController.php'), '$isCtaPage'));
+
 // importPage() dry run reaches the host resolver too (page with a dangling host).
 $importSrcDry = file_get_contents(__DIR__ . '/../src/services/ImportService.php');
 check('importPage dry run calls _resolveCtaBlocks with $dryRun = true before returning', true, str_contains($importSrcDry, '$this->_resolveCtaBlocks($dryMatrix, $dryConsumption, $ctaBlocks, $result, true, $pageId);'));

@@ -412,7 +412,7 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
                     'skippedLocked' => true,
                 ];
 
-                if ($pageSlug !== '') {
+                if ($pageSlug !== '' && $contentType !== SharedCta::CONTENT_TYPE) {
                     $this->_slugToEntryId[$pageSlug] = $existingEntry->id;
                 }
 

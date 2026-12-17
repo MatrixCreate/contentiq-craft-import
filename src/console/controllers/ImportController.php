@@ -12,6 +12,7 @@ use craft\helpers\Json;
 use craft\helpers\StringHelper;
 use craft\elements\Entry;
 use matrixcreate\contentiqimporter\ContentIQImporter;
+use matrixcreate\contentiqimporter\helpers\SharedCta;
 use yii\console\ExitCode;
 
 /**
@@ -291,10 +292,14 @@ class ImportController extends Controller
                 $exitCode = ExitCode::UNSPECIFIED_ERROR;
             }
 
+            // A Call to Action page is imported by importPage() (the shared-CTA
+            // path) but is never part of the Pages slug map or structure.
+            $isCtaPage = ($pageData['document']['content_type'] ?? null) === SharedCta::CONTENT_TYPE;
+
             // Collect the slug map and deferred card refs for pass 2.
             if (!$this->dryRun && $this->_lastEntryId !== null) {
                 $slug = $pageData['document']['slug'] ?? '';
-                if ($slug !== '') {
+                if ($slug !== '' && !$isCtaPage) {
                     $slugToEntryId[$slug] = $this->_lastEntryId;
                 }
                 if (!empty($this->_lastCardRefs)) {
@@ -317,7 +322,7 @@ class ImportController extends Controller
             // Handle hierarchy after import.
             $isHomepage = (bool)($pageData['document']['is_homepage'] ?? false);
 
-            if (!$this->dryRun && $structureId !== null && !$isHomepage) {
+            if (!$this->dryRun && $structureId !== null && !$isHomepage && !$isCtaPage) {
                 $slug       = $pageData['document']['slug'] ?? '';
                 $parentSlug = $pageData['document']['parent_slug'] ?? null;
                 $entryId    = $this->_lastEntryId;
