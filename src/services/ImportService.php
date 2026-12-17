@@ -4349,7 +4349,13 @@ class ImportService extends Component
 
         if ($dryRun) {
             $this->_dryRunGlobalClaimed = true;
-            $result['sharedCtaDecisions'][] = ['shared_id' => $sharedId, 'action' => 'slot'];
+            $locked = $this->_globalSlotLocked();
+
+            if ($locked) {
+                $result['warnings'][] = self::GLOBAL_SLOT_LOCKED_WARNING;
+            }
+
+            $result['sharedCtaDecisions'][] = ['shared_id' => $sharedId, 'action' => $locked ? 'slot-locked' : 'slot'];
 
             return true;
         }
@@ -4363,7 +4369,7 @@ class ImportService extends Component
         // A save failure doesn't claim the run — the next global block gets its turn.
         if ($outcome !== 'failed') {
             $this->_globalCtaResolvedThisRun = true;
-            $result['sharedCtaDecisions'][]  = ['shared_id' => $sharedId, 'action' => 'slot'];
+            $result['sharedCtaDecisions'][]  = ['shared_id' => $sharedId, 'action' => $outcome === 'locked' ? 'slot-locked' : 'slot'];
         }
 
         return $outcome !== 'failed';
@@ -4602,6 +4608,27 @@ class ImportService extends Component
         )->execute();
     }
 
+    private const GLOBAL_SLOT_LOCKED_WARNING = 'Global CTA not updated — globals are locked and a global Call to Action is already chosen.';
+
+    /**
+     * Craft seam: true when the global CTA slot already holds an entry AND the
+     * globals are locked — the only case where the slot is left alone. Shared
+     * by the real relate and the dry run so both decide the same.
+     */
+    protected function _globalSlotLocked(): bool
+    {
+        $config    = $this->_getConfig();
+        $setHandle = $config['globalContentSet'] ?? 'globalContent';
+        $ctaHandle = $config['globalChooseCtaField'] ?? 'globalChooseCallToAction';
+        $globalSet = Craft::$app->getGlobals()->getSetByHandle($setHandle);
+
+        if ($globalSet === null || $globalSet->getFieldLayout()?->getFieldByHandle($ctaHandle) === null) {
+            return false;
+        }
+
+        return $globalSet->getFieldValue($ctaHandle)->status(null)->one() !== null && $this->_globalsLocked();
+    }
+
     /**
      * Craft seam: relates globalContent.globalChooseCallToAction to a shared
      * entry and writes the global variable fields.
@@ -4639,10 +4666,8 @@ class ImportService extends Component
             return 'unavailable';
         }
 
-        $current = $globalSet->getFieldValue($ctaFieldHandle)->status(null)->one();
-
-        if ($current !== null && $this->_globalsLocked()) {
-            $result['warnings'][] = 'Global CTA not updated — globals are locked and a global Call to Action is already chosen.';
+        if ($this->_globalSlotLocked()) {
+            $result['warnings'][] = self::GLOBAL_SLOT_LOCKED_WARNING;
 
             return 'locked';
         }

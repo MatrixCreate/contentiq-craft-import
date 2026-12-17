@@ -4678,6 +4678,7 @@ class SharedCtaTestService extends ImportService
     public array $saves = [];
     public array $staleDeleted = [];
     public array $slot = [];
+    public bool $slotLocked = false;
     public array $blockFields = ['ctaVariableValue', 'ctaVariableSource'];
     public int $nextId = 500;
 
@@ -4710,8 +4711,19 @@ class SharedCtaTestService extends ImportService
         $this->staleDeleted[] = [$pageId, $blockId];
     }
 
+    protected function _globalSlotLocked(): bool
+    {
+        return $this->slotLocked;
+    }
+
     protected function _relateGlobalSlotToSharedEntry(int $entryId, array $variable, array &$result): string
     {
+        if ($this->slotLocked) {
+            $result['warnings'][] = 'Global CTA not updated — globals are locked and a global Call to Action is already chosen.';
+
+            return 'locked';
+        }
+
         $this->slot[] = ['entry' => $entryId, 'variable' => $variable];
 
         return 'saved';
@@ -4900,6 +4912,20 @@ foreach ($dryScenarios as $label => [$blocks, $existing]) {
     check("dry run writes nothing: {$label}", [true, 0, 0], $dry[2]);
 }
 check('dry run: decisions are non-trivial (two globals → create, slot, create, discard)', ['create', 'slot', 'create', 'discard'], array_map(fn($d) => $d['action'], runDecisions([$two[0]['blocks'][0], $two[1]['blocks'][0]], true)[0]));
+
+// Locked globals with a chosen slot: dry == real, both slot-locked + one warning.
+$lockedRun = static function (bool $dry) use ($two): array {
+    $svc = newSharedService();
+    $svc->slotLocked = true;
+    $matrix = ['new0' => ['type' => 'callToAction', 'fields' => [], '_cta' => true]];
+    $cons   = ['new0' => ['R-0']];
+    $res    = ['warnings' => []];
+    callPrivate($svc, '_resolveCtaBlocks', [&$matrix, &$cons, [$two[0]['blocks'][0]], &$res, $dry, 1]);
+
+    return [array_map(fn($d) => $d['action'], $res['sharedCtaDecisions'] ?? []), count($res['warnings']), count($svc->slot)];
+};
+check('locked globals: real run records slot-locked + one warning, slot untouched', [['create', 'slot-locked'], 1, 0], $lockedRun(false));
+check('locked globals: dry run == real run', $lockedRun(false), $lockedRun(true));
 
 // A CTA page followed by a link-only host on a fresh CMS: dry == real.
 $linkAfterPage = $linkOnly;
