@@ -56,7 +56,7 @@ class ContentIQImporter extends Plugin
     // =========================================================================
 
     /** @var string */
-    public const VERSION = '1.45.0';
+    public const VERSION = '1.46.0';
 
     // Static Properties
     // =========================================================================

@@ -3,6 +3,7 @@
 namespace matrixcreate\contentiqimporter\services;
 
 use matrixcreate\contentiqimporter\helpers\SharedCta;
+use matrixcreate\contentiqimporter\helpers\Testimonials;
 use yii\base\Component;
 
 /**
@@ -58,7 +59,7 @@ class SyncPlanner extends Component
      *   warnings: string[],
      *   skippedMalformed: int,
      *   shape: 'batch'|'single',
-     *   state: array{homepageSlug: string|null, pulledAt: mixed}
+     *   state: array{homepageSlug: string|null, pulledAt: mixed, skippedTestimonials?: string[]}
      * }
      */
     public function plan(array $decoded): array
@@ -109,10 +110,12 @@ class SyncPlanner extends Component
             // surfaced as a flag, not skipped (SyncJob's own "last one wins"
             // import behaviour is unchanged; this just makes the collision
             // visible on the report).
-            // Call to Action pages have no URL and live in their own section,
-            // so their slugs never collide with (or count as) a page slug.
-            $isCtaPage   = ($pageData['document']['content_type'] ?? null) === SharedCta::CONTENT_TYPE;
-            $isDuplicate = !$isCtaPage && $slug !== '' && isset($seenSlugs[$slug]);
+            // Call to Action and Testimonials pages have no URL and live in their
+            // own sections, so their slugs never collide with (or count as) a
+            // page slug.
+            $pageContentType = $pageData['document']['content_type'] ?? null;
+            $isCtaPage       = $pageContentType === SharedCta::CONTENT_TYPE || $pageContentType === Testimonials::CONTENT_TYPE;
+            $isDuplicate     = !$isCtaPage && $slug !== '' && isset($seenSlugs[$slug]);
 
             if ($slug !== '' && !$isCtaPage) {
                 $seenSlugs[$slug] = true;
@@ -147,16 +150,29 @@ class SyncPlanner extends Component
         $globals  = (isset($decoded['globals']) && is_array($decoded['globals'])) ? $decoded['globals'] : null;
         $pulledAt = $decoded['pulled_at'] ?? $decoded['exported_at'] ?? null;
 
+        $state = [
+            'homepageSlug' => $homepageSlug,
+            'pulledAt'     => $pulledAt,
+        ];
+
+        // Ready testimonials ContentIQ held back (blank Quote or title) arrive
+        // as the batch envelope's `skipped_pages`. They are never imported or
+        // acknowledged; the lines ride in the run state so the report step can
+        // show them. Absent/malformed key = nothing (an older ContentIQ).
+        $skippedTestimonials = Testimonials::skippedWarnings($decoded);
+
+        if ($skippedTestimonials !== []) {
+            $warnings                    = array_merge($warnings, $skippedTestimonials);
+            $state['skippedTestimonials'] = $skippedTestimonials;
+        }
+
         return [
             'pages'            => $pages,
             'globals'          => $globals,
             'warnings'         => $warnings,
             'skippedMalformed' => $skippedMalformed,
             'shape'            => $shape,
-            'state'            => [
-                'homepageSlug' => $homepageSlug,
-                'pulledAt'     => $pulledAt,
-            ],
+            'state'            => $state,
         ];
     }
 

@@ -13,6 +13,7 @@ use craft\helpers\StringHelper;
 use craft\elements\Entry;
 use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\SharedCta;
+use matrixcreate\contentiqimporter\helpers\Testimonials;
 use yii\console\ExitCode;
 
 /**
@@ -222,6 +223,12 @@ class ImportController extends Controller
 
         // Batch format has a top-level 'pages' array.
         if (isset($data['pages']) && is_array($data['pages'])) {
+            // Ready testimonials ContentIQ held back (blank Quote or title):
+            // reported, never imported or acknowledged.
+            foreach (Testimonials::skippedWarnings($data) as $skippedWarning) {
+                $this->warning($skippedWarning);
+            }
+
             return $this->_runBatch($data['pages'], $importService);
         }
 
@@ -292,9 +299,10 @@ class ImportController extends Controller
                 $exitCode = ExitCode::UNSPECIFIED_ERROR;
             }
 
-            // A Call to Action page is imported by importPage() (the shared-CTA
-            // path) but is never part of the Pages slug map or structure.
-            $isCtaPage = ($pageData['document']['content_type'] ?? null) === SharedCta::CONTENT_TYPE;
+            // A Call to Action or Testimonials page is imported by importPage()
+            // (fixed-route paths) but is never part of the Pages slug map or structure.
+            $pageContentType = $pageData['document']['content_type'] ?? null;
+            $isCtaPage       = $pageContentType === SharedCta::CONTENT_TYPE || $pageContentType === Testimonials::CONTENT_TYPE;
 
             // Collect the slug map and deferred card refs for pass 2.
             if (!$this->dryRun && $this->_lastEntryId !== null) {

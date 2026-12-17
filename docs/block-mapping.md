@@ -813,6 +813,42 @@ One `callsToAction` entry can serve many pages. Identity lives in its OWN table,
   `$result['sharedCtaDecisions']`, tracking would-create ids and the slot claim in dry-run-only state.
   Per-page blocks are still not resolved on a dry run.
 
+### Testimonials page entries (1.46.0, export schema 1.10.0)
+
+A page in ContentiQ's Testimonials collection (`document.content_type: "testimonials"`) is ONE entry in the
+`testimonials` section / `testimonial` entry type. It has NO table of its own: identity is `document.id` via
+`contentiq_entry_syncs.contentiq_page_id`, and the entry locks like a page. Frozen wire contract:
+`tests/fixtures/testimonials-contract.json` (a byte-identical copy of ContentiQ's, checked by checksum). Pure rules
+in `helpers/Testimonials.php`.
+
+- **Capability.** `ContentIQApiService::CAPABILITIES` (`shared-cta, testimonials`) is the one list; every pull GET
+  (service + widget fetch) sends it. Without `testimonials` ContentiQ sends no testimonial entries.
+- **Fixed route.** `importPage()` dispatches it (`_importTestimonialPage()`) ahead of `getContentTypeRoute()`/Mappings,
+  so a `testimonials` Mappings row never applies and `_importCollectionChild()` is never reached.
+  `findExistingEntry()` keeps step 0 (page id) and pins the slug fallback to the `testimonials` section.
+- **Adoption.** An entry the old generic collection import wrote for the same page id is updated in place. If it sits in
+  a section other than `testimonials` the page is skipped with a warning (result `skipped`, `entryId` null so ack and
+  auto-lock never touch it). The normal lock applies (missing sync row ⇒ locked).
+- **Fields.** `quote` is a CKEditor field: the plain text is HTML-escaped, a blank line becomes `<p>`, a single newline
+  `<br>`. `customerName` is always written (`''` allowed). `starRating` is the Dropdown value `'1'`..`'5'`; a NEW entry with
+  no rating gets `''` (the blank option) explicitly, an UPDATE with no rating leaves the stored value alone (never nulled).
+  Handles missing from the layout are skipped with the usual "not found on entry type" warning.
+- **Status / order.** Status is left as `_importCollectionChild()` leaves it (new = section default, existing untouched);
+  nothing sets an order (channel, newest first).
+- **Listing.** A `collection_listing` block whose `collection` is `testimonials` becomes the outer `testimonials` block
+  (`testimonials_listing` in `defaults.php`, swapped in by `MatrixBuilder::build()`): `richText` from `nodes` through the
+  placeholder-dropping transform, `limit` ignored, no "unknown collection" warning. A site whose `testimonials` entry type
+  has no `richText` keeps the generic Collection Listing.
+- **`skipped_pages`.** The batch envelope's `skipped_pages` (Ready testimonials with a blank Quote/title) becomes
+  warnings: `SyncPlanner` puts the lines in the run state (`skippedTestimonials`), the report step shows them as one
+  "Testimonials not imported" entry, the console `import` prints them. Never imported, never acknowledged.
+- **Touchpoints.** Wherever a Call to Action page is special-cased there is a testimonial twin: `ImportPagesJob` (section
+  label, slug map in both places), `SyncPlanner` (slug never a page-slug duplicate), `CpController` (Sync screen section +
+  group), console `ImportController` (slug map, structure). Testimonials never reorder `ctaFirst()`.
+- **Released 1.44.0 meeting a testimonial.** `--file` on a testimonials entry: unmapped → "has no mapping";
+  mapped + locked → skipped; mapped + unlocked or new → blanks the mapped `contentField` or creates an empty entry.
+  Agency downloads that contain Testimonials need this plugin.
+
 ### Source routing (`fields.source`: `'page'` | `'global'`)
 
 Every ContentiQ `call_to_action` block carries `fields.source`, which an

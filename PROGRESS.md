@@ -2,6 +2,11 @@
 
 Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Durable knowledge belongs in `docs/`, not accumulated here.
 
+## Testimonials (2026-12-17, 1.46.0, NOT committed/tagged/released)
+
+- Schema 1.10.0 (T5a): `content_type: testimonials` pages -> ONE `testimonials`/`testimonial` entry keyed by page id in `contentiq_entry_syncs` (no table, no migration); `_importTestimonialPage()` ahead of Mappings, adoption skips a foreign-section entry, rating blank on create / untouched on update, quote escaped to CKEditor HTML; `collection_listing` of `testimonials` -> `testimonials` block (`testimonials_listing` in defaults); `skipped_pages` -> report warnings; capabilities in `ContentIQApiService::CAPABILITIES`. Pure rules in `helpers/Testimonials.php`.
+- Tests: `tests/fixtures/testimonials-contract.json` (checksum-pinned copy) through the real service with a seam double (792 pass overall). Docs: `docs/block-mapping.md`. Untested outside stubs: the two Craft seams, a real CP save of the quote, the starter's `starRating` field.
+
 ## Shared Call to Actions (2026-12-17, 1.45.0, committed locally, NOT tagged or released)
 
 - Schema 1.9.0 (slice C3): `X-ContentiQ-Capabilities: shared-cta` on every pull GET; CTA pages (`content_type: calls_to_action`) upsert ONE `callsToAction` entry via `contentiq_shared_cta_syncs` (`_importSharedCtaPage()`, ahead of Mappings, planner puts them first); hosts with `shared_id` relate it create-if-missing only (`_resolveSharedHostBlock()`), variable text -> `ctaVariableValue`/`ctaVariableSource` (global slot: `globalCtaVariable*`), `ctaVariable` mark -> `span.cta-variable`. Pure rules in `helpers/SharedCta.php`.

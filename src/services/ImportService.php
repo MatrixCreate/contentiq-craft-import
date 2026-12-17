@@ -14,6 +14,7 @@ use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\AssetFolderPath;
 use matrixcreate\contentiqimporter\helpers\LinkHelper;
 use matrixcreate\contentiqimporter\helpers\SharedCta;
+use matrixcreate\contentiqimporter\helpers\Testimonials;
 use matrixcreate\contentiqimporter\helpers\StructureOrder;
 use Throwable;
 use yii\base\Component;
@@ -295,6 +296,12 @@ class ImportService extends Component
             // Mappings, never the generic page/Matrix path.
             if ($contentType === SharedCta::CONTENT_TYPE) {
                 return $this->_importSharedCtaPage($data, $dryRun, $result);
+            }
+
+            // A Testimonials page is fixed-route too: it wins over any Mappings
+            // row for `testimonials`, and _importCollectionChild() is never reached.
+            if ($contentType === Testimonials::CONTENT_TYPE) {
+                return $this->_importTestimonialPage($data, $config, $dryRun, $result);
             }
 
             if ($contentType !== null) {
@@ -667,7 +674,9 @@ class ImportService extends Component
      *      existing entry instead of missing the slug lookup below and
      *      creating a duplicate. No mapping row, or a mapped element that no
      *      longer exists/was trashed, falls through to the steps below.
-     *   1. document.content_type set → route via getContentTypeRoute(); section
+     *   1. document.content_type `testimonials` → slug lookup pinned to the
+     *      `testimonials` section (the fixed route; Mappings never applies).
+     *      Any other content_type set → route via getContentTypeRoute(); section
      *      + slug lookup in the routed section. An unmapped content_type (no
      *      route) has nothing to look up — returns null (the page is skipped
      *      by _importCollectionChild() regardless).
@@ -737,6 +746,21 @@ class ImportService extends Component
         }
 
         $slugIsBlank = trim((string)$slug) === '';
+
+        // A Testimonials page is pinned to its own section whatever Mappings
+        // says; step 0 above is what adopts an entry the old generic collection
+        // import created for the same page id.
+        if ($contentType === Testimonials::CONTENT_TYPE) {
+            if ($slugIsBlank) {
+                return null;
+            }
+
+            return Entry::find()
+                ->section(Testimonials::SECTION_HANDLE)
+                ->slug(Db::escapeParam((string)$slug))
+                ->status(null)
+                ->one();
+        }
 
         if ($contentType !== null) {
             $route = $this->getContentTypeRoute($contentType);
@@ -4154,6 +4178,169 @@ class ImportService extends Component
         }
 
         return $entry->id;
+    }
+
+    // Testimonials page entries (export schema 1.10.0)
+    // =========================================================================
+
+    /**
+     * Imports a Testimonials PAGE (`document.content_type: "testimonials"`):
+     * one entry in the `testimonials` section, keyed by `document.id` through
+     * `contentiq_entry_syncs.contentiq_page_id` (no table of its own).
+     *
+     * Dispatched from importPage() ahead of getContentTypeRoute()/Mappings —
+     * the fixed route wins over any `testimonials` Mappings row, and
+     * _importCollectionChild() is never reached. The entry is `fields` only
+     * (quote, customer_name, optional rating): no blocks, body, SEO, assets,
+     * URL, structure position or redirect (legacyUrl is forced null). It locks
+     * after its first sync like any page — ImportPagesJob's lock check resolves
+     * it through findExistingEntry().
+     *
+     * Adoption: an entry the old generic collection import wrote for the same
+     * page id is updated in place. If that entry sits in a section other than
+     * `testimonials` it is skipped with a warning (no write, no create, no
+     * move). Status is left as _importCollectionChild() leaves it (a new entry
+     * takes the section default; an existing one is untouched); there is no
+     * ordering (a channel, newest first).
+     *
+     * @param array $data   Decoded single-page export.
+     * @param array $config Merged plugin config (postDate toggle).
+     * @param bool  $dryRun If true, resolve and report without writing.
+     * @param array $result Result skeleton from importPage().
+     * @return array
+     */
+    private function _importTestimonialPage(array $data, array $config, bool $dryRun, array $result): array
+    {
+        $result['contentType']  = Testimonials::CONTENT_TYPE;
+        $result['sectionLabel'] = 'Testimonials';
+        $result['legacyUrl']    = null;
+        $result['blockNotes']   = '';
+
+        ContentIQImporter::$plugin->nodes->setAssetKeys([]);
+
+        if (!Testimonials::isComplete($data)) {
+            // ContentIQ never emits one; a hand-built payload must not create an empty entry.
+            $result['skipped']    = true;
+            $result['success']    = true;
+            $result['warnings'][] = 'Testimonial has no Quote or no title — skipped.';
+
+            return $result;
+        }
+
+        $existing = $this->_lookupTestimonialEntry($data);
+
+        if ($existing !== null && $existing['section'] !== Testimonials::SECTION_HANDLE) {
+            // entryId stays null so the ack and auto-lock steps never touch it.
+            $result['entryFound'] = true;
+            $result['skipped']    = true;
+            $result['success']    = true;
+            $result['warnings'][] = "This testimonial's existing entry is in the '{$existing['section']}' section, not '" . Testimonials::SECTION_HANDLE . "' — skipped. Move it to the Testimonials section (or delete it) and sync again.";
+
+            return $result;
+        }
+
+        $result['entryFound'] = $existing !== null;
+        $result['entryId']    = $existing['id'] ?? null;
+
+        if ($dryRun) {
+            $result['success'] = true;
+
+            return $result;
+        }
+
+        $title  = trim((string)$data['document']['title']);
+        $slug   = trim((string)($data['document']['slug'] ?? ''));
+        $values = Testimonials::fieldValues($data['fields'] ?? [], $existing === null);
+
+        $entryId = $this->_saveTestimonialEntry(
+            $existing['id'] ?? null,
+            $data,
+            (bool)($config['postDate']['collections'] ?? true),
+            $title,
+            $slug,
+            $values,
+            $result,
+        );
+
+        if ($entryId === null) {
+            return $this->_fatal($result, "Failed to save testimonial entry '{$title}'.");
+        }
+
+        $result['entryId'] = $entryId;
+        $result['success'] = true;
+
+        return $result;
+    }
+
+    /**
+     * Craft seam: the entry a testimonial page maps to (shared resolver, so
+     * the lock check and the write agree) as {id, section handle}, or null.
+     *
+     * @param array $data Decoded single-page export.
+     * @return array{id: int, section: string}|null
+     */
+    protected function _lookupTestimonialEntry(array $data): ?array
+    {
+        $entry = $this->findExistingEntry($data);
+
+        if ($entry === null) {
+            return null;
+        }
+
+        return ['id' => (int)$entry->id, 'section' => (string)($entry->getSection()->handle ?? '')];
+    }
+
+    /**
+     * Craft seam: creates or updates the testimonial entry.
+     *
+     * @param int|null $existingId Entry to update, or null to create.
+     * @param array    $data       Decoded single-page export (post date).
+     * @param bool     $postDate   The resolved postDate.collections toggle.
+     * @param string   $title
+     * @param string   $slug
+     * @param array    $fieldValues
+     * @param array    &$result
+     * @return int|null The entry id, or null on failure (warning recorded).
+     */
+    protected function _saveTestimonialEntry(?int $existingId, array $data, bool $postDate, string $title, string $slug, array $fieldValues, array &$result): ?int
+    {
+        $section   = Craft::$app->entries->getSectionByHandle(Testimonials::SECTION_HANDLE);
+        $entryType = Craft::$app->entries->getEntryTypeByHandle(Testimonials::ENTRY_TYPE_HANDLE);
+
+        if ($section === null || $entryType === null) {
+            $result['warnings'][] = "Section '" . Testimonials::SECTION_HANDLE . "' or entry type '" . Testimonials::ENTRY_TYPE_HANDLE . "' not found in Craft — testimonial skipped.";
+
+            return null;
+        }
+
+        $entry = $existingId !== null ? Entry::find()->id($existingId)->status(null)->one() : null;
+
+        if ($entry === null) {
+            $entry            = new Entry();
+            $entry->sectionId = $section->id;
+            $entry->typeId    = $entryType->id;
+            $entry->siteId    = Craft::$app->getSites()->getPrimarySite()->id;
+
+            if ($slug !== '') {
+                $entry->slug = $slug;
+            }
+        }
+
+        $entry->title = $title;
+        $this->_applyPostDate($entry, $data, $postDate, $result);
+        $entry->setFieldValues($this->_filterToValidFields($fieldValues, $entry->getFieldLayout(), $result));
+
+        if (!Craft::$app->getElements()->saveElement($entry, false)) {
+            $errors = implode(', ', $entry->getFirstErrors());
+            $result['warnings'][] = "Failed to save testimonial '{$title}': {$errors}";
+            Craft::warning("ContentIQImporter: testimonial save failed: {$errors}", __METHOD__);
+
+            return null;
+        }
+
+        $this->_refreshUri($entry, $result);
+
+        return (int)$entry->id;
     }
 
     // Shared Call to Action entries (export schema 1.9.0)

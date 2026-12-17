@@ -22,11 +22,14 @@ use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\SharedCta;
 use matrixcreate\contentiqimporter\helpers\SyncQueueConfig;
 use matrixcreate\contentiqimporter\helpers\TempFileSafety;
+use matrixcreate\contentiqimporter\helpers\Testimonials;
+use matrixcreate\contentiqimporter\helpers\WidgetSyncGuard;
 use matrixcreate\contentiqimporter\jobs\FinaliseRunJob;
 use matrixcreate\contentiqimporter\jobs\ImportPagesJob;
 use matrixcreate\contentiqimporter\jobs\PostPassJob;
 use matrixcreate\contentiqimporter\jobs\StageRunJob;
 use matrixcreate\contentiqimporter\models\SyncRun;
+use matrixcreate\contentiqimporter\services\ContentIQApiService;
 use matrixcreate\contentiqimporter\services\SyncRunService;
 use Psr\Http\Message\ResponseInterface;
 use yii\web\BadRequestHttpException;
@@ -556,6 +559,11 @@ class CpController extends Controller
             $collectionSections[] = SharedCta::SECTION_HANDLE;
         }
 
+        // Testimonials pages sync into their own section too (fixed route).
+        if (!in_array(Testimonials::SECTION_HANDLE, $collectionSections, true) && $sectionHandle !== Testimonials::SECTION_HANDLE) {
+            $collectionSections[] = Testimonials::SECTION_HANDLE;
+        }
+
         $apiWarning     = null;
         $syncGroups     = [];
         $hasSyncRecords = false;
@@ -782,6 +790,9 @@ class CpController extends Controller
             if ($contentType === SharedCta::CONTENT_TYPE) {
                 // No Mappings route: Calls to Action have their own section.
                 $groupHandle = SharedCta::SECTION_HANDLE;
+            } elseif ($contentType === Testimonials::CONTENT_TYPE) {
+                // Fixed route as well: the Testimonials section, whatever Mappings says.
+                $groupHandle = Testimonials::SECTION_HANDLE;
             } elseif ($contentType !== null) {
                 $route = $importService->getContentTypeRoute($contentType);
 
@@ -1384,6 +1395,24 @@ class CpController extends Controller
             ]);
         }
 
+        // importPage() can succeed WITHOUT writing (locked, a Testimonial in the
+        // wrong section, an incomplete payload, an unmapped type). Report the
+        // warnings and stop: no sync-row upsert, no re-lock, no ack.
+        $skippedResponse = WidgetSyncGuard::skippedResponse($result);
+
+        if ($skippedResponse !== null) {
+            $this->_saveRun(
+                filename:   $slug,
+                type:       'widget',
+                pageCount:  0,
+                imageCount: 0,
+                status:     'warnings',
+                result:     [$result],
+            );
+
+            return $this->asJson($skippedResponse);
+        }
+
         // Stable ContentIQ page id (when the fetched page carried one) — needed
         // below for runPostPasses()'s "genuinely written" predicate as well as
         // the contentiq_page_id mapping and the ack call further down.
@@ -1585,7 +1614,7 @@ class CpController extends Controller
             RequestOptions::HEADERS => [
                 'Accept'        => 'application/json',
                 'Authorization' => 'Bearer ' . $apiKey,
-                'X-ContentiQ-Capabilities' => 'shared-cta',
+                'X-ContentiQ-Capabilities' => ContentIQApiService::CAPABILITIES,
             ],
             RequestOptions::TIMEOUT         => 30,
             RequestOptions::CONNECT_TIMEOUT => 10,

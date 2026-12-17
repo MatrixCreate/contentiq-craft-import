@@ -413,6 +413,35 @@ class FinaliseRunJob extends BaseJob implements RetryableJobInterface
             ]);
         }
 
+        // Ready testimonials ContentIQ did not emit (blank Quote or title):
+        // reported as one synthetic entry, never imported or acknowledged.
+        $skippedTestimonials = array_values(array_filter(
+            (array)($service->getState($this->runId)['skippedTestimonials'] ?? []),
+            'is_string',
+        ));
+
+        if ($skippedTestimonials !== []) {
+            $hasWarnings = true;
+
+            array_unshift($pageResults, [
+                'success'       => true,
+                'slug'          => '',
+                'entryId'       => null,
+                'entryFound'    => false,
+                'title'         => 'Testimonials not imported',
+                'depth'         => 0,
+                'parentSlug'    => null,
+                'blocks'        => [],
+                'images'        => [],
+                'blockNotes'    => '',
+                'seoFieldCount' => 0,
+                'warnings'      => $skippedTestimonials,
+                'error'         => null,
+                'contentType'   => 'testimonials',
+                'sectionLabel'  => 'Testimonials',
+            ]);
+        }
+
         if ($globalsReport !== null) {
             $totalImages += $globalsReport['imageCount'] ?? 0;
 

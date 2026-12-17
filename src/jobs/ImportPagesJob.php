@@ -14,6 +14,7 @@ use craft\queue\BaseBatchedJob;
 use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\SharedCta;
 use matrixcreate\contentiqimporter\helpers\SyncQueueConfig;
+use matrixcreate\contentiqimporter\helpers\Testimonials;
 use matrixcreate\contentiqimporter\models\SyncRun;
 use matrixcreate\contentiqimporter\services\SyncRunService;
 use Throwable;
@@ -307,6 +308,18 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
     // =========================================================================
 
     /**
+     * Whether a content type is one of the fixed-route page types with no URL
+     * (Call to Action, Testimonials) — their slugs stay out of _slugToEntryId.
+     *
+     * @param string|null $contentType
+     * @return bool
+     */
+    private function _isUrlLessType(?string $contentType): bool
+    {
+        return $contentType === SharedCta::CONTENT_TYPE || $contentType === Testimonials::CONTENT_TYPE;
+    }
+
+    /**
      * Imports (or skips) one page — the per-page body of `SyncJob::
      * execute()`'s PASS 1, ported to work against a single sync_pages row
      * instead of a loop over the whole export. Every branch marks the row's
@@ -345,6 +358,11 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
         // A Call to Action page has no Mappings route: it lives in its own section.
         if ($contentType === SharedCta::CONTENT_TYPE) {
             $lookupSection = SharedCta::SECTION_HANDLE;
+        }
+
+        // A Testimonials page has a fixed route too (never Mappings).
+        if ($contentType === Testimonials::CONTENT_TYPE) {
+            $lookupSection = Testimonials::SECTION_HANDLE;
         }
 
         // Skip locked entries. Resolution goes through the same shared
@@ -412,7 +430,7 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
                     'skippedLocked' => true,
                 ];
 
-                if ($pageSlug !== '' && $contentType !== SharedCta::CONTENT_TYPE) {
+                if ($pageSlug !== '' && !$this->_isUrlLessType($contentType)) {
                     $this->_slugToEntryId[$pageSlug] = $existingEntry->id;
                 }
 
@@ -536,9 +554,9 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
 
         // Track slug → entry ID for card ref lookups and later-batch parent
         // resolution.
-        // A Call to Action page's slug is never an answer for a card/parent
-        // lookup (it can share a slug with a real page).
-        if ($entryId !== null && $slug !== '' && $contentType !== SharedCta::CONTENT_TYPE) {
+        // A Call to Action or Testimonials page's slug is never an answer for a
+        // card/parent lookup (it can share a slug with a real page).
+        if ($entryId !== null && $slug !== '' && !$this->_isUrlLessType($contentType)) {
             $this->_slugToEntryId[$slug] = $entryId;
         }
 

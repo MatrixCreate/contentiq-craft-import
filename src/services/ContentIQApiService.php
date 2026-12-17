@@ -17,6 +17,22 @@ use yii\base\Component;
  */
 class ContentIQApiService extends Component
 {
+    // Constants
+    // =========================================================================
+
+    /**
+     * The capabilities every pull announces in `X-ContentiQ-Capabilities`
+     * (comma-separated, header only). `shared-cta` opts in to Call to Action
+     * pages and link-only host blocks (schema 1.9.0); `testimonials` opts in
+     * to Testimonials page entries and the batch `skipped_pages` (1.10.0).
+     * The ONE place this list lives — every pull GET (this service and the
+     * sidebar widget fetch) reads it.
+     */
+    public const CAPABILITIES = 'shared-cta, testimonials';
+
+    // Public Methods
+    // =========================================================================
+
     /**
      * Fetches the full project export from the ContentIQ API.
      *
@@ -173,8 +189,9 @@ class ContentIQApiService extends Component
                     'Accept'        => 'application/json',
                     'Authorization' => "Bearer {$key}",
                     // Opts in to Call to Action pages and link-only host blocks
-                    // (ContentiQ export schema 1.9.0). Header only, never a query param.
-                    'X-ContentiQ-Capabilities' => 'shared-cta',
+                    // (schema 1.9.0) and Testimonials page entries (1.10.0).
+                    // Header only, never a query param.
+                    'X-ContentiQ-Capabilities' => self::CAPABILITIES,
                 ],
                 RequestOptions::TIMEOUT         => $timeout ?? 120,
                 RequestOptions::CONNECT_TIMEOUT => $connectTimeout ?? 10,

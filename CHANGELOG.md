@@ -2,6 +2,25 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.46.0 - 2026-12-17
+
+### Added
+
+- Testimonials. A Testimonials page in ContentiQ now arrives as ONE entry in Craft's Testimonials section: the Quote (as formatted text, with line breaks kept), the customer name and the star rating. Editing the page updates the same entry on the next sync; it locks after its first sync like any page and shows under its own "Testimonials" group on the Sync screen.
+- A page with a Testimonials Listing now becomes the starter's Testimonials block (your own intro text kept, the "[Testimonials Listing]" marker dropped) instead of a Collection Listing. A site without a Testimonials block keeps the Collection Listing.
+- Testimonials ContentiQ held back because the Quote or title is empty are listed in the sync report as warnings. They are never imported or acknowledged.
+- Every pull now also says it understands Testimonials (`X-ContentiQ-Capabilities: shared-cta, testimonials`). Handles ContentiQ's 1.10.0 export.
+
+### Notes
+
+- Testimonials ContentiQ already sent as ordinary collection entries are adopted by page id: the same entry is updated, never duplicated, and nothing is deleted. If that entry sits in a section other than Testimonials it is skipped with a warning.
+- An adopted entry is locked until you unlock it on the Sync screen, so its first sync reports "Skipped — entry is locked".
+- A rating removed in ContentiQ leaves the stored rating alone. A new entry with no rating gets the blank option.
+- Needs the starter's project config: a `starRating` Dropdown field (options 1-5 plus a blank first option) on the Testimonial entry type. The starter's template reads it as a Dropdown (`starRating.value`), so a differently-typed field will not show stars. Without the field the testimonial's page report warns that `starRating` was not found, once per page: on every create, and on an update only when ContentiQ sends a rating. The quote and name still import.
+- The sidebar "Sync from ContentiQ" button now stops cleanly when nothing was written for the entry (a locked page, a Testimonial sitting in another section): it shows the reason and does not re-lock the entry or tell ContentiQ the page was imported.
+- Testimonials are in Craft's newest-first order, not ContentiQ's page order.
+- No migration.
+
 ## 1.45.0 - 2026-12-17
 
 ### Added

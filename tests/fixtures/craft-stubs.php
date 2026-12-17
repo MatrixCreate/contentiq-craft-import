@@ -91,6 +91,9 @@ namespace {
      */
     class Craft
     {
+        /** @var object|null Test-wired application double (entries, …). */
+        public static $app;
+
         public static function warning($message, $category = null): void
         {
         }

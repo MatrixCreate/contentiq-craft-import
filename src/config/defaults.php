@@ -304,6 +304,21 @@ return [
         'innerMatrix' => null,
     ],
 
+    // NOT a wire block type: the definition a `collection_listing` block takes
+    // when its `collection` is `testimonials` (MatrixBuilder::build() swaps it
+    // in). The listing becomes the starter's Testimonials block — it renders
+    // every entry in the Testimonials section itself, so there is no section
+    // to store; only the intro text carries over (same placeholder-dropping
+    // transform as a Collection Listing). `limit` is not a field of this block
+    // and is ignored. Overridable under 'blockOverrides' like any definition.
+    'testimonials_listing' => [
+        'outerType'   => 'testimonials',
+        'outerFields' => [
+            'nodes' => ['richText', 'collectionListingNodes'],
+        ],
+        'innerMatrix' => null,
+    ],
+
     // Content type routing for collection children (see header note).
     // Keys are ContentiQ's default registry slugs; values map to the Craft
     // Starter's sections/entry types.

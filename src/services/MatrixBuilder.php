@@ -8,6 +8,7 @@ use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\AssetFolderPath;
 use matrixcreate\contentiqimporter\helpers\CardTitle;
 use matrixcreate\contentiqimporter\helpers\LinkHelper;
+use matrixcreate\contentiqimporter\helpers\Testimonials;
 use yii\base\Component;
 
 /**
@@ -98,6 +99,13 @@ class MatrixBuilder extends Component
     private ?string $_blockId = null;
 
     /**
+     * The internal definition a Testimonials listing takes (never a wire type).
+     *
+     * @var array|null
+     */
+    private ?array $_testimonialsListingMapping = null;
+
+    /**
      * Whether the "standalone Cards section missing — falling back" warning
      * has been raised yet. Deliberately NOT reset per build(): it fires once
      * per run (the builder is a singleton), not once per page.
@@ -133,6 +141,12 @@ class MatrixBuilder extends Component
 
         // Overrides replace entire block definitions — not merged at field level.
         $this->_mapping = array_replace($defaults, $overrides);
+
+        // 'testimonials_listing' is an internal definition (a collection_listing
+        // of the testimonials collection), never a wire block type: pull it out
+        // of the type map so a block of that type is unknown like any other.
+        $this->_testimonialsListingMapping = $this->_mapping['testimonials_listing'] ?? null;
+        unset($this->_mapping['testimonials_listing']);
 
         $this->_isSitemap = ($config['assetFolderStrategy'] ?? 'flat') === 'sitemap';
     }
@@ -261,6 +275,19 @@ class MatrixBuilder extends Component
             }
 
             $mapping = $this->_mapping[$type];
+
+            // A Collection Listing of the Testimonials collection is the
+            // Testimonials block, not a Collection Listing (export 1.10.0). Falls
+            // back to the generic listing when this site has no Testimonials block
+            // type (or it has no richText), so nothing is lost on an older starter.
+            if ($type === 'collection_listing'
+                && !isset($item['_groupedBlocks'])
+                && Testimonials::isListing($item['fields'] ?? [])
+                && $this->_testimonialsListingMapping !== null
+                && $this->_entryTypeHasField((string)$this->_testimonialsListingMapping['outerType'], 'richText')
+            ) {
+                $mapping = $this->_testimonialsListingMapping;
+            }
 
             // Default: no nested action-button rows for this block — only the
             // Text block's text_columns branch (inside _buildBlock()) ever
