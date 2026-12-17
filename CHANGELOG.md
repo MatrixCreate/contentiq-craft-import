@@ -2,6 +2,20 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.47.0 - 2026-12-17
+
+### Added
+
+- A "varies by page" word inside a Call to Action button's label (the chip in ContentiQ) now arrives with the button. The button keeps its example label as its text, and the runs that make up the label (with the chip marked) are stored on the button's new `labelContent` field. The starter's template swaps the chip for the page's own value, the same way it does for the chip in the text. Handles ContentiQ's 1.11.0 export.
+- Every pull now also says it understands this (`X-ContentiQ-Capabilities: shared-cta, testimonials, cta-button-variable`), but only when the site's button entry type has the `labelContent` field. A site without it keeps the old behaviour: ContentiQ adds a warning for such a button and the example label is used.
+
+### Notes
+
+- Needs the starter's project config: a `labelContent` Plain Text field on the `actionButton` entry type. Without it, a button that carries a chip is reported once per sync as a warning and imports with its example label.
+- A button with no chip has `labelContent` cleared on every sync. If someone changes a button's label in Craft, the template uses the label they typed, not the stored runs.
+- Buttons in the hero and other blocks are unchanged.
+- No migration.
+
 ## 1.46.0 - 2026-12-17
 
 ### Added

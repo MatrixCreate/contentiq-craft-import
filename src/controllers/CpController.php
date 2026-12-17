@@ -1614,7 +1614,7 @@ class CpController extends Controller
             RequestOptions::HEADERS => [
                 'Accept'        => 'application/json',
                 'Authorization' => 'Bearer ' . $apiKey,
-                'X-ContentiQ-Capabilities' => ContentIQApiService::CAPABILITIES,
+                'X-ContentiQ-Capabilities' => ContentIQApiService::capabilities(),
             ],
             RequestOptions::TIMEOUT         => 30,
             RequestOptions::CONNECT_TIMEOUT => 10,

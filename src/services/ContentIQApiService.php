@@ -21,17 +21,38 @@ class ContentIQApiService extends Component
     // =========================================================================
 
     /**
-     * The capabilities every pull announces in `X-ContentiQ-Capabilities`
-     * (comma-separated, header only). `shared-cta` opts in to Call to Action
-     * pages and link-only host blocks (schema 1.9.0); `testimonials` opts in
-     * to Testimonials page entries and the batch `skipped_pages` (1.10.0).
-     * The ONE place this list lives — every pull GET (this service and the
-     * sidebar widget fetch) reads it.
+     * The `labelContent` field on the `actionButton` Matrix entry type — the
+     * field a button label's chip runs are written to, and the one whose
+     * presence turns on the `cta-button-variable` capability.
      */
-    public const CAPABILITIES = 'shared-cta, testimonials';
+    public const BUTTON_LABEL_CONTENT_FIELD = 'labelContent';
 
     // Public Methods
     // =========================================================================
+
+    /**
+     * The capabilities every pull announces in `X-ContentiQ-Capabilities`
+     * (comma-separated, header only). `shared-cta` opts in to Call to Action
+     * pages and link-only host blocks (schema 1.9.0); `testimonials` opts in
+     * to Testimonials page entries and the batch `skipped_pages` (1.10.0);
+     * `cta-button-variable` (1.11.0) says "my templates render
+     * `buttons[].label_content`" and is sent ONLY when the `actionButton`
+     * entry type has the `labelContent` field to hold it. The ONE place this
+     * list lives — every pull GET (this service and the sidebar widget fetch)
+     * reads it.
+     *
+     * @return string
+     */
+    public static function capabilities(): string
+    {
+        $capabilities = ['shared-cta', 'testimonials'];
+
+        if (ContentIQImporter::$plugin->matrixBuilder->entryTypeHasField('actionButton', self::BUTTON_LABEL_CONTENT_FIELD)) {
+            $capabilities[] = 'cta-button-variable';
+        }
+
+        return implode(', ', $capabilities);
+    }
 
     /**
      * Fetches the full project export from the ContentIQ API.
@@ -191,7 +212,7 @@ class ContentIQApiService extends Component
                     // Opts in to Call to Action pages and link-only host blocks
                     // (schema 1.9.0) and Testimonials page entries (1.10.0).
                     // Header only, never a query param.
-                    'X-ContentiQ-Capabilities' => self::CAPABILITIES,
+                    'X-ContentiQ-Capabilities' => self::capabilities(),
                 ],
                 RequestOptions::TIMEOUT         => $timeout ?? 120,
                 RequestOptions::CONNECT_TIMEOUT => $connectTimeout ?? 10,

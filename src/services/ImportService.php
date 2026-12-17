@@ -117,6 +117,14 @@ class ImportService extends Component
     private bool $_variableFieldWarned = false;
 
     /**
+     * Whether the "labelContent field missing on the actionButton entry type"
+     * warning has been raised this run (once per run). Reset by beginRun().
+     *
+     * @var bool
+     */
+    private bool $_labelContentFieldWarned = false;
+
+    /**
      * Dry-run bookkeeping so a dry run decides like a real run without
      * writing: shared ids it WOULD have created, and whether it already
      * claimed the global slot. Reset by beginRun().
@@ -156,6 +164,7 @@ class ImportService extends Component
         $this->_sharedCtaMemo            = [];
         $this->_sharedCtaIds             = null;
         $this->_variableFieldWarned      = false;
+        $this->_labelContentFieldWarned  = false;
     }
 
     /**
@@ -4964,7 +4973,7 @@ class ImportService extends Component
                         'type'   => 'actionButton',
                         'fields' => [
                             'actionButton' => [LinkHelper::hyperButtonLink($label, $url, $target, $assetId)],
-                        ],
+                        ] + $this->_labelContentFields($node, $result),
                     ];
                 }
             } else {
@@ -5013,7 +5022,7 @@ class ImportService extends Component
 
         // actionButtons — prefer ctaButton nodes; fall back to legacy flat fields.buttons array.
         if (empty($actionButtonsData)) {
-            $actionButtonsData = $this->_buildActionButtons($fields['buttons'] ?? []);
+            $actionButtonsData = $this->_buildActionButtons($fields['buttons'] ?? [], $result);
         }
 
         if (!empty($actionButtonsData)) {
@@ -5633,15 +5642,60 @@ class ImportService extends Component
     }
 
     /**
+     * The `labelContent` field value for one actionButton row: the button's
+     * `label_content` runs as a JSON string, or '' when the label holds no
+     * chip (a re-sync always rewrites it, so a stale value never survives).
+     * Returns an empty array — writes nothing — when the `actionButton` entry
+     * type has no `labelContent` field; if label_content did arrive, that is
+     * warned once per run. `label` still goes to the Hyper link text.
+     *
+     * @param array  $button  A ctaButton node or a buttons[] item.
+     * @param array  &$result
+     * @return array<string, string>
+     */
+    private function _labelContentFields(array $button, array &$result): array
+    {
+        $runs = $button['label_content'] ?? null;
+        $has  = is_array($runs) && $runs !== [];
+
+        if (!$this->_actionButtonHasLabelContentField()) {
+            if ($has && !$this->_labelContentFieldWarned) {
+                $this->_labelContentFieldWarned = true;
+                $result['warnings'][] = "Field 'labelContent' not found on the 'actionButton' entry type — a button's variable text was not written, so the button shows its example text. Apply the starter's project config.";
+            }
+
+            return [];
+        }
+
+        return ['labelContent' => $has ? (string)json_encode($runs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : ''];
+    }
+
+    /**
+     * Craft seam: whether the `actionButton` entry type has the `labelContent`
+     * field (a site that hasn't applied the starter's project config yet does
+     * not). Tests override this.
+     *
+     * @return bool
+     */
+    protected function _actionButtonHasLabelContentField(): bool
+    {
+        return ContentIQImporter::$plugin->matrixBuilder->entryTypeHasField('actionButton', 'labelContent');
+    }
+
+    /**
      * Builds the actionButtons Matrix field data from a ContentIQ flat buttons array.
      *
      * Each button becomes an actionButton entry with a Hyper actionButton field.
      * Buttons where both label and URL are empty are skipped.
      *
-     * @param array $buttons [{label, url}, ...]
+     * `label_content` (a chip inside the label) is written to `labelContent`
+     * — see _labelContentFields().
+     *
+     * @param array $buttons [{label, url, label_content?}, ...]
+     * @param array &$result Result array — a missing-field warning lands here.
      * @return array<string, array> Matrix data keyed by 'new1', 'new2', etc.
      */
-    private function _buildActionButtons(array $buttons): array
+    private function _buildActionButtons(array $buttons, array &$result = []): array
     {
         $matrixData = [];
         $counter    = 0;
@@ -5664,7 +5718,7 @@ class ImportService extends Component
                 'type'   => 'actionButton',
                 'fields' => [
                     'actionButton' => [LinkHelper::hyperButtonLink($label, $url, $target, $assetId)],
-                ],
+                ] + $this->_labelContentFields($button, $result),
             ];
         }
 

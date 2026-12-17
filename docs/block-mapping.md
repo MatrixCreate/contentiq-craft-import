@@ -807,6 +807,12 @@ One `callsToAction` entry can serve many pages. Identity lives in its OWN table,
   The existing globals-consent lock applies to overwriting an already-chosen slot.
 - **Chip.** The `ctaVariable` mark renders as `<span class="cta-variable">…</span>`; the starter's
   templates swap its text for the variable value. Unknown marks still render as plain text.
+- **Chip in a button label (1.47.0, schema 1.11.0).** `buttons[].label_content` (runs, chip marked
+  `ctaVariable`) is written as a JSON string to the plain-text `labelContent` field on the `actionButton` row,
+  on BOTH button paths in `_buildCtaContentValues()` (the `ctaButton`-node loop and `_buildActionButtons()`), via
+  `_labelContentFields()`; `''` when the label has no chip. `label` still goes to the Hyper link text. Field
+  missing on the entry type: nothing written, one warning per run. The starter's `callToAction.twig` swaps the
+  chip for the host's value only when the runs' joined text equals the label.
 - **Dry run** goes through the same `_resolveSharedHostBlock()` / `_resolveSharedGlobalCta()` with
   writes gated (`_resolveCtaBlocks($dryRun)`), so it reports the same decisions as a real run
   (relate / would create / dangling omit + warning / global first-wins discard) in
@@ -821,7 +827,7 @@ A page in ContentiQ's Testimonials collection (`document.content_type: "testimon
 `tests/fixtures/testimonials-contract.json` (a byte-identical copy of ContentiQ's, checked by checksum). Pure rules
 in `helpers/Testimonials.php`.
 
-- **Capability.** `ContentIQApiService::CAPABILITIES` (`shared-cta, testimonials`) is the one list; every pull GET
+- **Capability.** `ContentIQApiService::capabilities()` (`shared-cta, testimonials`, plus `cta-button-variable` when the `actionButton` entry type has `labelContent`) is the one list; every pull GET
   (service + widget fetch) sends it. Without `testimonials` ContentiQ sends no testimonial entries.
 - **Fixed route.** `importPage()` dispatches it (`_importTestimonialPage()`) ahead of `getContentTypeRoute()`/Mappings,
   so a `testimonials` Mappings row never applies and `_importCollectionChild()` is never reached.

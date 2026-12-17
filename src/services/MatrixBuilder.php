@@ -446,6 +446,20 @@ class MatrixBuilder extends Component
     // =========================================================================
 
     /**
+     * Whether an entry type's field layout carries a field (memoised; honours
+     * the test probe). Public face of {@see _entryTypeHasField()} for the
+     * capability header and the importer's button-label write.
+     *
+     * @param string $entryTypeHandle Entry type handle ("type:blockHandle" probes a ContentBlock's own layout).
+     * @param string $fieldHandle     Field handle.
+     * @return bool
+     */
+    public function entryTypeHasField(string $entryTypeHandle, string $fieldHandle): bool
+    {
+        return $this->_entryTypeHasField($entryTypeHandle, $fieldHandle);
+    }
+
+    /**
      * Returns whether an entry type's field layout contains the given field.
      *
      * Used to probe layout shape before writing a handle that older starter
