@@ -172,6 +172,9 @@ class ContentIQApiService extends Component
                 RequestOptions::HEADERS => [
                     'Accept'        => 'application/json',
                     'Authorization' => "Bearer {$key}",
+                    // Opts in to Call to Action pages and link-only host blocks
+                    // (ContentiQ export schema 1.9.0). Header only, never a query param.
+                    'X-ContentiQ-Capabilities' => 'shared-cta',
                 ],
                 RequestOptions::TIMEOUT         => $timeout ?? 120,
                 RequestOptions::CONNECT_TIMEOUT => $connectTimeout ?? 10,

@@ -19,6 +19,7 @@ use craft\helpers\Queue as QueueHelper;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\RequestOptions;
 use matrixcreate\contentiqimporter\ContentIQImporter;
+use matrixcreate\contentiqimporter\helpers\SharedCta;
 use matrixcreate\contentiqimporter\helpers\SyncQueueConfig;
 use matrixcreate\contentiqimporter\helpers\TempFileSafety;
 use matrixcreate\contentiqimporter\jobs\FinaliseRunJob;
@@ -550,6 +551,11 @@ class CpController extends Controller
             }
         }
 
+        // Call to Action pages sync into their own section (never via Mappings).
+        if (!in_array(SharedCta::SECTION_HANDLE, $collectionSections, true) && $sectionHandle !== SharedCta::SECTION_HANDLE) {
+            $collectionSections[] = SharedCta::SECTION_HANDLE;
+        }
+
         $apiWarning     = null;
         $syncGroups     = [];
         $hasSyncRecords = false;
@@ -773,7 +779,10 @@ class CpController extends Controller
 
             $groupHandle = $sectionHandle;
 
-            if ($contentType !== null) {
+            if ($contentType === SharedCta::CONTENT_TYPE) {
+                // No Mappings route: Calls to Action have their own section.
+                $groupHandle = SharedCta::SECTION_HANDLE;
+            } elseif ($contentType !== null) {
                 $route = $importService->getContentTypeRoute($contentType);
 
                 if ($route === null) {
@@ -1576,6 +1585,7 @@ class CpController extends Controller
             RequestOptions::HEADERS => [
                 'Accept'        => 'application/json',
                 'Authorization' => 'Bearer ' . $apiKey,
+                'X-ContentiQ-Capabilities' => 'shared-cta',
             ],
             RequestOptions::TIMEOUT         => 30,
             RequestOptions::CONNECT_TIMEOUT => 10,

@@ -778,6 +778,38 @@ ignored, so the page gets its own entry instead. The global entry is only
 ever written by `_resolveGlobalCtaEntry()`, for the first `'global'`-source
 block of a run (see below).
 
+### Shared Call to Action entries (1.45.0, export schema 1.9.0)
+
+One `callsToAction` entry can serve many pages. Identity lives in its OWN table,
+`contentiq_shared_cta_syncs (shared_id unique, entry_id)`, never in
+`contentiq_cta_syncs`; frozen wire contract: `tests/fixtures/shared-cta-contract.json`.
+
+- **Capability.** Every pull GET sends `X-ContentiQ-Capabilities: shared-cta`
+  (header only). Without it ContentIQ sends no Call to Action pages and hosts carry content.
+- **The CTA page** (`document.content_type: "calls_to_action"`) is the ONLY writer that updates
+  the entry. `importPage()` dispatches it ahead of `getContentTypeRoute()`/Mappings
+  (`_importSharedCtaPage()`); it is never offered under Mappings, has no URL/SEO/structure
+  position/redirect, and the entry title follows the page title. It locks like a page (its
+  `contentiq_entry_syncs` row; missing row ⇒ locked). `SyncPlanner` puts CTA pages first in a run.
+- **A host block** with `fields.shared_id` relates the page's `callToAction` Matrix block's
+  `chooseCallToAction` to the entry. Create-if-missing ONLY (never an update): carried content
+  creates a missing entry (with an UNLOCKED sync row so the CTA page's own sync can overwrite
+  that fallback copy); a link-only host (empty nodes/buttons/images) whose entry is missing warns
+  and the block is omitted (G7). A block that becomes shared deletes its stale
+  `(page_id, block_id)` row (the old per-page entry is orphaned). Shared entry ids are excluded
+  from the per-page mapped lookup and title fallback, and `_resolveGlobalCtaEntry()` never
+  overwrites a shared entry sitting in the slot. One lookup/write per run (`_sharedCtaMemo`).
+- **Variable text** goes to the block's plain-text `ctaVariableValue` / `ctaVariableSource`
+  (both rewritten every sync). Skipped with one warning if the starter's project config isn't applied.
+- **Global slot (G1).** `source: "global"` + `shared_id` relates `globalContent.globalChooseCallToAction`
+  and writes `globalCtaVariableValue` / `globalCtaVariableSource`. First wins (a later global host,
+  even with another `shared_id`, is discarded, though its own entry is still create-if-missing).
+  The existing globals-consent lock applies to overwriting an already-chosen slot.
+- **Chip.** The `ctaVariable` mark renders as `<span class="cta-variable">…</span>`; the starter's
+  templates swap its text for the variable value. Unknown marks still render as plain text.
+- **Dry run** runs the same `_resolveSharedHostBlock()` with the write gated, so it resolves the
+  same entry as a real run.
+
 ### Source routing (`fields.source`: `'page'` | `'global'`)
 
 Every ContentiQ `call_to_action` block carries `fields.source`, which an

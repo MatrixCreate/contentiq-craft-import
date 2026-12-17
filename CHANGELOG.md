@@ -2,6 +2,22 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.45.0 - 2026-12-17
+
+### Added
+
+- Shared Call to Actions. A Call to Action page in ContentiQ now arrives as ONE entry in Craft's Calls to Action section, and every page that links to it points at that same entry. Editing the Call to Action page updates it everywhere on the next sync.
+- A "varies by page" word or phrase in a Call to Action (the chip in ContentiQ) arrives as `<span class="cta-variable">`. Each linking page stores its own value for it (`ctaVariableValue`, or `ctaVariableSource` set to the page title), and a card in the site-wide slot stores it on the global set (`globalCtaVariableValue` / `globalCtaVariableSource`). The starter's templates swap the span's text for that value.
+- Call to Action pages are synced first in a run, are locked after their first sync like any page, and show under their own "Calls to Action" group on the Sync screen. They are never offered under Mappings.
+- Every pull now says it understands shared Call to Actions (`X-ContentiQ-Capabilities: shared-cta`). Handles ContentiQ's 1.9.0 export.
+
+### Notes
+
+- Needs the starter's project config: `ctaVariableValue` and `ctaVariableSource` on the `callToAction` block, and `globalCtaVariableValue` / `globalCtaVariableSource` on the Global Content set. Without them the link still works and the page report warns once.
+- A page's block that becomes a shared Call to Action leaves its old per-page entry behind, unused. Delete it by hand if you want it gone.
+- A page that links to a Call to Action that was exported before but isn't in Craft yet (a fresh site) leaves that block out and warns. Sync the Calls to Action page first.
+- Run the plugin migration (adds `contentiq_shared_cta_syncs`).
+
 ## 1.44.0 - 2026-12-16
 
 ### Added

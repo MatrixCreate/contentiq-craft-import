@@ -2,6 +2,7 @@
 
 namespace matrixcreate\contentiqimporter\services;
 
+use matrixcreate\contentiqimporter\helpers\SharedCta;
 use yii\base\Component;
 
 /**
@@ -108,9 +109,12 @@ class SyncPlanner extends Component
             // surfaced as a flag, not skipped (SyncJob's own "last one wins"
             // import behaviour is unchanged; this just makes the collision
             // visible on the report).
-            $isDuplicate = $slug !== '' && isset($seenSlugs[$slug]);
+            // Call to Action pages have no URL and live in their own section,
+            // so their slugs never collide with (or count as) a page slug.
+            $isCtaPage   = ($pageData['document']['content_type'] ?? null) === SharedCta::CONTENT_TYPE;
+            $isDuplicate = !$isCtaPage && $slug !== '' && isset($seenSlugs[$slug]);
 
-            if ($slug !== '') {
+            if ($slug !== '' && !$isCtaPage) {
                 $seenSlugs[$slug] = true;
             }
 
@@ -130,6 +134,14 @@ class SyncPlanner extends Component
                 'payload'           => $pageData,
                 'status'            => 'pending',
             ];
+        }
+
+        // Call to Action pages first (lowest run positions): a host block then
+        // always finds its shared entry already written. Stable otherwise.
+        $pages = array_values(SharedCta::ctaFirst($pages));
+
+        foreach ($pages as $i => $planned) {
+            $pages[$i]['position'] = $i;
         }
 
         $globals  = (isset($decoded['globals']) && is_array($decoded['globals'])) ? $decoded['globals'] : null;

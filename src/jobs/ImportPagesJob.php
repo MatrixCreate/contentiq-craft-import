@@ -12,6 +12,7 @@ use craft\helpers\Queue as QueueHelper;
 use craft\i18n\Translation;
 use craft\queue\BaseBatchedJob;
 use matrixcreate\contentiqimporter\ContentIQImporter;
+use matrixcreate\contentiqimporter\helpers\SharedCta;
 use matrixcreate\contentiqimporter\helpers\SyncQueueConfig;
 use matrixcreate\contentiqimporter\models\SyncRun;
 use matrixcreate\contentiqimporter\services\SyncRunService;
@@ -340,6 +341,11 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
         $contentType   = $payload['document']['content_type'] ?? null;
         $route         = $importService->getContentTypeRoute($contentType);
         $lookupSection = $route['section'] ?? $this->_sectionHandle;
+
+        // A Call to Action page has no Mappings route: it lives in its own section.
+        if ($contentType === SharedCta::CONTENT_TYPE) {
+            $lookupSection = SharedCta::SECTION_HANDLE;
+        }
 
         // Skip locked entries. Resolution goes through the same shared
         // resolver ImportService uses internally (findExistingEntry), so

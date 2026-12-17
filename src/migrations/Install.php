@@ -27,6 +27,7 @@ class Install extends Migration
         $this->_createGlobalsSyncTable();
         $this->_createAssetSyncsTable();
         $this->_createCtaSyncsTable();
+        $this->_createSharedCtaSyncsTable();
         $this->_createCardSyncsTable();
         $this->_createBlockSyncsTable();
 
@@ -40,6 +41,7 @@ class Install extends Migration
     {
         $this->dropTableIfExists('{{%contentiq_block_syncs}}');
         $this->dropTableIfExists('{{%contentiq_card_syncs}}');
+        $this->dropTableIfExists('{{%contentiq_shared_cta_syncs}}');
         $this->dropTableIfExists('{{%contentiq_cta_syncs}}');
         $this->dropTableIfExists('{{%contentiq_asset_syncs}}');
         $this->dropTableIfExists('{{%contentiq_globals_sync}}');
@@ -270,6 +272,34 @@ class Install extends Migration
             null,
             '{{%contentiq_cta_syncs}}',
             'element_id',
+            '{{%elements}}',
+            'id',
+            'CASCADE',
+        );
+    }
+
+    /**
+     * Creates the contentiq_shared_cta_syncs table (shared_id → shared Call to Action entry).
+     *
+     * @return void
+     */
+    private function _createSharedCtaSyncsTable(): void
+    {
+        $this->createTable('{{%contentiq_shared_cta_syncs}}', [
+            'id'          => $this->primaryKey(),
+            'shared_id'   => $this->string(255)->notNull(),
+            'entry_id'    => $this->integer()->notNull(),
+            'dateCreated' => $this->dateTime()->notNull(),
+            'dateUpdated' => $this->dateTime()->notNull(),
+            'uid'         => $this->uid(),
+        ]);
+
+        $this->createIndex(null, '{{%contentiq_shared_cta_syncs}}', ['shared_id'], true);
+
+        $this->addForeignKey(
+            null,
+            '{{%contentiq_shared_cta_syncs}}',
+            'entry_id',
             '{{%elements}}',
             'id',
             'CASCADE',

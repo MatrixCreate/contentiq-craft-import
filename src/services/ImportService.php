@@ -13,6 +13,7 @@ use craft\models\FieldLayout;
 use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\AssetFolderPath;
 use matrixcreate\contentiqimporter\helpers\LinkHelper;
+use matrixcreate\contentiqimporter\helpers\SharedCta;
 use matrixcreate\contentiqimporter\helpers\StructureOrder;
 use Throwable;
 use yii\base\Component;
@@ -88,6 +89,32 @@ class ImportService extends Component
      */
     private bool $_globalCtaEntryIdLooked = false;
 
+    /**
+     * Memo of shared Call to Action lookups this run: shared_id => element id
+     * (null = no live entry). A shared entry is looked up/written once per run
+     * — see _sharedEntryId(), _resolveSharedHostBlock(). Reset by beginRun().
+     *
+     * @var array<string, int|null>
+     */
+    private array $_sharedCtaMemo = [];
+
+    /**
+     * Memo of every shared Call to Action element id (the protected set a
+     * per-page or legacy-global CTA must never adopt or overwrite) — see
+     * _sharedCtaEntryIds(). Null = not loaded this run. Reset by beginRun().
+     *
+     * @var int[]|null
+     */
+    private ?array $_sharedCtaIds = null;
+
+    /**
+     * Whether the "variable fields missing on the callToAction block" warning
+     * has been raised this run (once per run, not per page). Reset by beginRun().
+     *
+     * @var bool
+     */
+    private bool $_variableFieldWarned = false;
+
     // Public Methods
     // =========================================================================
 
@@ -112,6 +139,9 @@ class ImportService extends Component
         $this->_globalCtaResolvedThisRun = false;
         $this->_globalCtaEntryId         = null;
         $this->_globalCtaEntryIdLooked   = false;
+        $this->_sharedCtaMemo            = [];
+        $this->_sharedCtaIds             = null;
+        $this->_variableFieldWarned      = false;
     }
 
     /**
@@ -247,6 +277,13 @@ class ImportService extends Component
             //     excluded server-side and never reach the importer.)
             // -----------------------------------------------------------------------
             $contentType = $data['document']['content_type'] ?? null;
+
+            // A Call to Action page is its own thing: ahead of getContentTypeRoute()/
+            // Mappings, never the generic page/Matrix path.
+            if ($contentType === SharedCta::CONTENT_TYPE) {
+                return $this->_importSharedCtaPage($data, $dryRun, $result);
+            }
+
             if ($contentType !== null) {
                 return $this->_importCollectionChild($data, $contentType, $config, $dryRun, $result);
             }
@@ -642,6 +679,16 @@ class ImportService extends Component
         $slug        = $pageData['document']['slug'] ?? '';
         $isHomepage  = (bool)($pageData['document']['is_homepage'] ?? false);
         $contentType = $pageData['document']['content_type'] ?? null;
+
+        // A Call to Action page resolves ONLY through contentiq_shared_cta_syncs
+        // (one identity, shared with the host create-if-missing path) — never
+        // by page id, slug or Mappings.
+        if ($contentType === SharedCta::CONTENT_TYPE) {
+            $sharedId = SharedCta::sharedIdForPage($pageData);
+            $entryId  = $sharedId !== null ? $this->_sharedEntryId($sharedId) : null;
+
+            return $entryId !== null ? Entry::find()->id($entryId)->status(null)->one() : null;
+        }
 
         // 0. Stable page id → element_id mapping (contentiq_entry_syncs).
         //    Takes priority over every slug-based lookup below.
@@ -1900,6 +1947,13 @@ class ImportService extends Component
             'footerCtaShowGlobalField' => 'showGlobalCallToAction',  // Lightswitch nested inside it
             'globalContentSet'         => 'globalContent',           // Global set holding the relation
             'globalChooseCtaField'     => 'globalChooseCallToAction', // Entries field on that global set
+            // Shared Call to Action variable text (export 1.9.0): plain-text
+            // fields on the Matrix `callToAction` block (ctaVariableValue/
+            // ctaVariableSource) and on the global set for the site-wide slot.
+            'ctaVariableValueField'        => 'ctaVariableValue',
+            'ctaVariableSourceField'       => 'ctaVariableSource',
+            'globalCtaVariableValueField'  => 'globalCtaVariableValue',
+            'globalCtaVariableSourceField' => 'globalCtaVariableSource',
             // document.original_publication_date -> Craft postDate, per page
             // kind. Overwrites on both create and update (whole-page replace
             // — see AGENTS.md); a null/empty date or a false toggle leaves
@@ -3923,6 +3977,12 @@ class ImportService extends Component
      */
     private function _resolveCtaEntry(array $ctaBlock, array &$result, bool $dryRun, ?int $pageId, array &$claimedElementIds): ?int
     {
+        // A linked block never goes through the per-page identity below: it
+        // resolves the shared entry (dry run and real run alike).
+        if (SharedCta::sharedId($ctaBlock) !== null) {
+            return $this->_resolveSharedHostBlock($ctaBlock, $result, $dryRun)['entryId'];
+        }
+
         $title = $this->_extractCtaTitle($ctaBlock);
 
         // The block's own stable id (e.g. "Call to Action-0") — unique within a
@@ -3930,7 +3990,10 @@ class ImportService extends Component
         $blockId = isset($ctaBlock['id']) && $ctaBlock['id'] !== '' ? (string)$ctaBlock['id'] : null;
         $hasStableIdentity = $pageId !== null && $pageId > 0 && $blockId !== null;
 
-        $globalCtaId = $this->_getGlobalCtaEntryId();
+        // Entries a per-page CTA must never adopt: the global CTA entry and
+        // every shared Call to Action entry (amendment 7).
+        $protectedIds = $this->_protectedCtaEntryIds();
+        $globalCtaId  = $this->_getGlobalCtaEntryId();
 
         if ($dryRun) {
             // Idempotency check for dry run — prefer the stable (page_id, block_id)
@@ -3946,7 +4009,7 @@ class ImportService extends Component
                 // onto the global CTA entry is poisoned (see docblock) —
                 // ignore it and fall through to the title lookup below as if
                 // unmapped.
-                if ($mappedElementId !== false && (int)$mappedElementId !== $globalCtaId) {
+                if ($mappedElementId !== false && !in_array((int)$mappedElementId, $protectedIds, true)) {
                     $mapped = Entry::find()->id((int)$mappedElementId)->status(null)->one();
                     if ($mapped !== null) {
                         return $mapped->id;
@@ -3956,8 +4019,8 @@ class ImportService extends Component
 
             $titleQuery = Entry::find()->section('callsToAction')->title(Db::escapeParam($title))->status(null);
 
-            if ($globalCtaId !== null) {
-                $titleQuery->id(['not', $globalCtaId]);
+            if (!empty($protectedIds)) {
+                $titleQuery->id(array_merge(['not'], $protectedIds));
             }
 
             return $titleQuery->one()?->id;
@@ -4002,10 +4065,10 @@ class ImportService extends Component
             // _upsertCtaMap() remaps it, instead of silently overwriting the
             // shared global entry's content.
             if ($mappedElementId !== false) {
-                if ((int)$mappedElementId !== $globalCtaId) {
+                if (!in_array((int)$mappedElementId, $protectedIds, true)) {
                     $existing = Entry::find()->id((int)$mappedElementId)->status(null)->one();
                 } else {
-                    $result['warnings'][] = 'CTA block was previously mapped onto the global Call to Action entry — created a separate page entry instead.';
+                    $result['warnings'][] = 'CTA block was previously mapped onto the global or a shared Call to Action entry — created a separate page entry instead.';
                 }
             }
         }
@@ -4018,8 +4081,8 @@ class ImportService extends Component
         if ($existing === null) {
             $titleQuery = Entry::find()->section('callsToAction')->title(Db::escapeParam($title))->status(null);
 
-            if ($globalCtaId !== null) {
-                $titleQuery->id(['not', $globalCtaId]);
+            if (!empty($protectedIds)) {
+                $titleQuery->id(array_merge(['not'], $protectedIds));
             }
 
             $existing = $titleQuery->one();
@@ -4072,6 +4135,483 @@ class ImportService extends Component
         }
 
         return $entry->id;
+    }
+
+    // Shared Call to Action entries (export schema 1.9.0)
+    // =========================================================================
+
+    /**
+     * Imports a Call to Action PAGE (`document.content_type: "calls_to_action"`):
+     * upserts ONE `callsToAction` entry keyed by `shared_id` in
+     * `contentiq_shared_cta_syncs`. This is the only writer that updates a
+     * shared entry (a host block is create-if-missing only).
+     *
+     * Dispatched from importPage() ahead of getContentTypeRoute()/Mappings and
+     * never offered under Mappings. There is no URL, SEO, structure position or
+     * redirect: legacyUrl is forced null (PASS 4 skips it) and the job skips
+     * structure positioning because content_type is set. The entry locks like
+     * a page: ImportPagesJob's lock check resolves it through
+     * findExistingEntry(), and the auto-lock step records its sync row.
+     *
+     * The title follows the ContentIQ page title. Whole-page replace: image,
+     * background image and buttons are cleared when absent from the payload.
+     *
+     * @param array $data   Decoded single-page export.
+     * @param bool  $dryRun If true, resolve and report without writing.
+     * @param array $result Result skeleton from importPage().
+     * @return array
+     */
+    private function _importSharedCtaPage(array $data, bool $dryRun, array $result): array
+    {
+        $result['contentType']  = SharedCta::CONTENT_TYPE;
+        $result['sectionLabel'] = 'Calls to Action';
+        $result['legacyUrl']    = null;
+        $result['blockNotes']   = '';
+
+        ContentIQImporter::$plugin->nodes->setAssetKeys([]);
+
+        $block = null;
+
+        foreach ($data['blocks'] ?? [] as $candidate) {
+            if (($candidate['type'] ?? '') === 'call_to_action') {
+                $block = $candidate;
+                break;
+            }
+        }
+
+        $sharedId = SharedCta::sharedIdForPage($data);
+
+        if ($block === null || $sharedId === null) {
+            $result['skipped']    = true;
+            $result['success']    = true;
+            $result['warnings'][] = 'Call to Action page has no call_to_action block — skipped.';
+
+            return $result;
+        }
+
+        $title = trim((string)($data['document']['title'] ?? ''));
+
+        if ($title === '') {
+            $title = $this->_extractCtaTitle($block);
+        }
+
+        $existingId           = $this->_sharedEntryId($sharedId);
+        $result['entryFound'] = $existingId !== null;
+        $result['entryId']    = $existingId;
+
+        $values = $this->_buildCtaContentValues($block, $dryRun, $result);
+
+        // Whole-page replace: an absent image/button clears what is there.
+        foreach (['image', 'desktopBackgroundImage', 'actionButtons'] as $handle) {
+            $values[$handle] ??= [];
+        }
+
+        if ($dryRun) {
+            $result['success'] = true;
+
+            return $result;
+        }
+
+        $entryId = $this->_saveSharedCtaEntry($sharedId, $existingId, $title, $values, false, $result);
+
+        if ($entryId === null) {
+            return $this->_fatal($result, "Failed to save Call to Action entry '{$title}'.");
+        }
+
+        $this->_sharedCtaMemo[$sharedId] = $entryId;
+        $result['entryId']               = $entryId;
+        $result['success']               = true;
+
+        return $result;
+    }
+
+    /**
+     * Resolves a host block linked to a shared Call to Action (`fields.shared_id`).
+     *
+     * Create-if-missing ONLY, never an update (one writer: the CTA page). The
+     * same code serves the dry run (`$dryRun` only gates the write), so a dry
+     * run and a real run resolve to the same entry by construction.
+     *
+     *   - entry exists          → relate it (carried content ignored).
+     *   - missing + carries     → create it from the carried content (once per
+     *                             run, memoised) and relate it.
+     *   - missing + link-only   → warn, return null: the caller omits the block
+     *                             and no empty entry is ever created (G7).
+     *
+     * @param array $ctaBlock A raw call_to_action block carrying a shared_id.
+     * @param array &$result  Result array — warnings/images appended.
+     * @param bool  $dryRun
+     * @return array{entryId: int|null, action: string} action: relate|create|omit.
+     */
+    private function _resolveSharedHostBlock(array $ctaBlock, array &$result, bool $dryRun): array
+    {
+        $sharedId   = (string)SharedCta::sharedId($ctaBlock);
+        $existingId = $this->_sharedEntryId($sharedId);
+        $action     = SharedCta::hostAction($ctaBlock, $existingId !== null);
+
+        if ($action === 'relate') {
+            return ['entryId' => $existingId, 'action' => 'relate'];
+        }
+
+        if ($action === 'omit') {
+            $result['warnings'][] = "Call to Action '{$sharedId}' is linked but has not been imported yet and this block carries no content — the block was left out. Sync the Calls to Action page first.";
+
+            return ['entryId' => null, 'action' => 'omit'];
+        }
+
+        if ($dryRun) {
+            return ['entryId' => null, 'action' => 'create'];
+        }
+
+        $values  = $this->_buildCtaContentValues($ctaBlock, false, $result);
+        $entryId = $this->_saveSharedCtaEntry($sharedId, null, $this->_extractCtaTitle($ctaBlock), $values, true, $result);
+
+        if ($entryId === null) {
+            return ['entryId' => null, 'action' => 'omit'];
+        }
+
+        $this->_sharedCtaMemo[$sharedId] = $entryId;
+
+        return ['entryId' => $entryId, 'action' => 'create'];
+    }
+
+    /**
+     * Resolves a `source: "global"` host block linked to a shared entry: the
+     * site-wide slot (globalContent.globalChooseCallToAction) relates to it and
+     * the variable value/source go on the global fields (G1, answer 31).
+     *
+     * FIRST WINS, like the unshared global CTA: once a global block has
+     * resolved this run ($_globalCtaResolvedThisRun, persisted across batches)
+     * a later one — even with a different shared_id — is discarded silently.
+     *
+     * @param array $ctaBlock A raw call_to_action block (source global, shared_id set).
+     * @param array &$result
+     * @return bool True when this block resolved or the run was already claimed
+     *              (the page still drops its inline block and flips the footer
+     *              switch); false when nothing could be resolved (dangling link).
+     */
+    private function _resolveSharedGlobalCta(array $ctaBlock, array &$result): bool
+    {
+        // Carried content is create-if-missing for THIS block's own entry even
+        // when the slot is already claimed (fixture: two global hosts).
+        $resolved = $this->_resolveSharedHostBlock($ctaBlock, $result, false);
+
+        if ($this->_globalCtaResolvedThisRun) {
+            return true;
+        }
+
+        if ($resolved['entryId'] === null) {
+            return false;
+        }
+
+        $outcome = $this->_relateGlobalSlotToSharedEntry($resolved['entryId'], SharedCta::variable($ctaBlock), $result);
+
+        // A save failure doesn't claim the run — the next global block gets its turn.
+        if ($outcome !== 'failed') {
+            $this->_globalCtaResolvedThisRun = true;
+        }
+
+        return $outcome !== 'failed';
+    }
+
+    /**
+     * Writes the variable text onto a page's Matrix callToAction placeholder.
+     * A re-sync always rewrites both (empty string when absent) so a stale
+     * value never survives. Skipped, with one warning per run, when the
+     * `callToAction` block has no such fields (a site that hasn't applied the
+     * starter's project config yet).
+     *
+     * @param array $entry    The Matrix placeholder (by reference).
+     * @param array $ctaBlock The raw block.
+     * @param array &$result
+     * @return void
+     */
+    private function _applySharedVariableToBlock(array &$entry, array $ctaBlock, array &$result): void
+    {
+        $config      = $this->_getConfig();
+        $valueHandle = $config['ctaVariableValueField'] ?? 'ctaVariableValue';
+        $srcHandle   = $config['ctaVariableSourceField'] ?? 'ctaVariableSource';
+        $variable    = SharedCta::variable($ctaBlock);
+
+        if (!$this->_ctaBlockHasField($valueHandle) || !$this->_ctaBlockHasField($srcHandle)) {
+            if (($variable['value'] !== '' || $variable['source'] !== '') && !$this->_variableFieldWarned) {
+                $this->_variableFieldWarned = true;
+                $result['warnings'][] = "Fields '{$valueHandle}' / '{$srcHandle}' not found on the 'callToAction' block — the Call to Action's variable text was not written. Apply the starter's project config.";
+            }
+
+            return;
+        }
+
+        $entry['fields'][$valueHandle] = $variable['value'];
+        $entry['fields'][$srcHandle]   = $variable['source'];
+    }
+
+    /**
+     * The element id of the live shared entry for a shared_id, or null.
+     * Memoised per run; the memo is updated whenever this run writes one.
+     *
+     * @param string $sharedId
+     * @return int|null
+     */
+    private function _sharedEntryId(string $sharedId): ?int
+    {
+        if (!array_key_exists($sharedId, $this->_sharedCtaMemo)) {
+            $this->_sharedCtaMemo[$sharedId] = $this->_lookupSharedCtaEntryId($sharedId);
+        }
+
+        return $this->_sharedCtaMemo[$sharedId];
+    }
+
+    /**
+     * Element ids a per-page CTA must never adopt or overwrite: the global CTA
+     * entry plus every shared Call to Action entry.
+     *
+     * @return int[]
+     */
+    private function _protectedCtaEntryIds(): array
+    {
+        $ids      = $this->_sharedCtaEntryIds();
+        $globalId = $this->_getGlobalCtaEntryId();
+
+        if ($globalId !== null) {
+            $ids[] = $globalId;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * Every element id in contentiq_shared_cta_syncs (memoised per run).
+     *
+     * @return int[]
+     */
+    private function _sharedCtaEntryIds(): array
+    {
+        if ($this->_sharedCtaIds === null) {
+            $this->_sharedCtaIds = $this->_loadSharedCtaEntryIds();
+        }
+
+        return $this->_sharedCtaIds;
+    }
+
+    /**
+     * Craft seam: the shared entry id for a shared_id (map row AND a live,
+     * non-trashed entry), or null. A row pointing at a deleted entry counts as
+     * missing.
+     *
+     * @param string $sharedId
+     * @return int|null
+     */
+    protected function _lookupSharedCtaEntryId(string $sharedId): ?int
+    {
+        $elementId = (new Query())
+            ->select(['entry_id'])
+            ->from('{{%contentiq_shared_cta_syncs}}')
+            ->where(['shared_id' => $sharedId])
+            ->scalar();
+
+        if ($elementId === false || $elementId === null) {
+            return null;
+        }
+
+        return Entry::find()->id((int)$elementId)->status(null)->exists() ? (int)$elementId : null;
+    }
+
+    /**
+     * Craft seam: every element id in the shared map.
+     *
+     * @return int[]
+     */
+    protected function _loadSharedCtaEntryIds(): array
+    {
+        return array_map(
+            'intval',
+            (new Query())->select(['entry_id'])->from('{{%contentiq_shared_cta_syncs}}')->column(),
+        );
+    }
+
+    /**
+     * Craft seam: creates (or, for the CTA page import, updates) the shared
+     * entry and records its map row.
+     *
+     * When created by a HOST block ($viaHost), the entry also gets an UNLOCKED
+     * contentiq_entry_syncs row keyed to the CTA page id, so the CTA page's own
+     * later sync can overwrite this fallback copy (the page then auto-locks it).
+     *
+     * @param string   $sharedId
+     * @param int|null $existingId Entry to update, or null to create.
+     * @param string   $title
+     * @param array    $fieldValues
+     * @param bool     $viaHost
+     * @param array    &$result
+     * @return int|null The entry id, or null on failure (warning recorded).
+     */
+    protected function _saveSharedCtaEntry(string $sharedId, ?int $existingId, string $title, array $fieldValues, bool $viaHost, array &$result): ?int
+    {
+        $section   = Craft::$app->entries->getSectionByHandle(SharedCta::SECTION_HANDLE);
+        $entryType = Craft::$app->entries->getEntryTypeByHandle(SharedCta::ENTRY_TYPE_HANDLE);
+
+        if ($section === null || $entryType === null) {
+            $result['warnings'][] = "Section '" . SharedCta::SECTION_HANDLE . "' or entry type '" . SharedCta::ENTRY_TYPE_HANDLE . "' not found — shared Call to Action skipped.";
+
+            return null;
+        }
+
+        $entry = $existingId !== null ? Entry::find()->id($existingId)->status(null)->one() : null;
+        $isNew = $entry === null;
+
+        if ($isNew) {
+            $entry            = new Entry();
+            $entry->sectionId = $section->id;
+            $entry->typeId    = $entryType->id;
+            $entry->siteId    = Craft::$app->getSites()->getPrimarySite()->id;
+        }
+
+        $entry->title = $title;
+        $entry->setFieldValues($fieldValues);
+
+        if (!Craft::$app->getElements()->saveElement($entry, false)) {
+            $errors = implode(', ', $entry->getFirstErrors());
+            $result['warnings'][] = "Failed to save shared Call to Action '{$title}': {$errors}";
+            Craft::warning("ContentIQImporter: shared CTA save failed: {$errors}", __METHOD__);
+
+            return null;
+        }
+
+        $db  = Craft::$app->getDb();
+        $now = Db::prepareDateForDb(new \DateTime());
+
+        $mapped = (new Query())->from('{{%contentiq_shared_cta_syncs}}')->where(['shared_id' => $sharedId])->exists();
+
+        if ($mapped) {
+            $db->createCommand()->update(
+                '{{%contentiq_shared_cta_syncs}}',
+                ['entry_id' => $entry->id, 'dateUpdated' => $now],
+                ['shared_id' => $sharedId],
+            )->execute();
+        } else {
+            $db->createCommand()->insert('{{%contentiq_shared_cta_syncs}}', [
+                'shared_id'   => $sharedId,
+                'entry_id'    => $entry->id,
+                'dateCreated' => $now,
+                'dateUpdated' => $now,
+            ])->execute();
+        }
+
+        $this->_sharedCtaIds = null;
+
+        if ($viaHost && $isNew) {
+            $hasSyncRow = (new Query())->from('{{%contentiq_entry_syncs}}')->where(['element_id' => $entry->id])->exists();
+
+            if (!$hasSyncRow) {
+                $db->createCommand()->insert('{{%contentiq_entry_syncs}}', [
+                    'element_id'        => $entry->id,
+                    'locked'            => false,
+                    'synced_at'         => $now,
+                    'notes'             => '',
+                    'contentiq_page_id' => SharedCta::pageIdFromSharedId($sharedId),
+                    'sort_order'        => 0,
+                ])->execute();
+            }
+        }
+
+        return (int)$entry->id;
+    }
+
+    /**
+     * Craft seam: whether the Matrix `callToAction` entry type has a field.
+     *
+     * @param string $handle
+     * @return bool
+     */
+    protected function _ctaBlockHasField(string $handle): bool
+    {
+        $type = Craft::$app->entries->getEntryTypeByHandle('callToAction');
+
+        return $type?->getFieldLayout()?->getFieldByHandle($handle) !== null;
+    }
+
+    /**
+     * Craft seam: deletes the stale (page_id, block_id) per-page CTA map row
+     * of a block that is now shared. The old per-page entry is orphaned.
+     *
+     * @param int    $pageId
+     * @param string $blockId
+     * @return void
+     */
+    protected function _deleteStaleCtaMap(int $pageId, string $blockId): void
+    {
+        Craft::$app->getDb()->createCommand()->delete(
+            '{{%contentiq_cta_syncs}}',
+            ['page_id' => $pageId, 'block_id' => $blockId],
+        )->execute();
+    }
+
+    /**
+     * Craft seam: relates globalContent.globalChooseCallToAction to a shared
+     * entry and writes the global variable fields.
+     *
+     * The globals-consent lock gates only OVERWRITING an already-chosen slot,
+     * exactly like the unshared global CTA (see _resolveGlobalCtaEntry()).
+     * Missing set/field is a run-invariant configuration warning.
+     *
+     * @param int   $entryId  The shared entry.
+     * @param array $variable {value, source} from SharedCta::variable().
+     * @param array &$result
+     * @return string 'saved' | 'locked' | 'unavailable' (claims the run) | 'failed' (does not).
+     */
+    protected function _relateGlobalSlotToSharedEntry(int $entryId, array $variable, array &$result): string
+    {
+        $config          = $this->_getConfig();
+        $globalSetHandle = $config['globalContentSet'] ?? 'globalContent';
+        $ctaFieldHandle  = $config['globalChooseCtaField'] ?? 'globalChooseCallToAction';
+        $valueHandle     = $config['globalCtaVariableValueField'] ?? 'globalCtaVariableValue';
+        $sourceHandle    = $config['globalCtaVariableSourceField'] ?? 'globalCtaVariableSource';
+
+        $globalSet = Craft::$app->getGlobals()->getSetByHandle($globalSetHandle);
+
+        if ($globalSet === null) {
+            $result['warnings'][] = "Global set '{$globalSetHandle}' not found — global CTA not applied.";
+
+            return 'unavailable';
+        }
+
+        $layout = $globalSet->getFieldLayout();
+
+        if ($layout?->getFieldByHandle($ctaFieldHandle) === null) {
+            $result['warnings'][] = "Field '{$ctaFieldHandle}' not found on the '{$globalSetHandle}' global set — global CTA not applied.";
+
+            return 'unavailable';
+        }
+
+        $current = $globalSet->getFieldValue($ctaFieldHandle)->status(null)->one();
+
+        if ($current !== null && $this->_globalsLocked()) {
+            $result['warnings'][] = 'Global CTA not updated — globals are locked and a global Call to Action is already chosen.';
+
+            return 'locked';
+        }
+
+        $globalSet->setFieldValue($ctaFieldHandle, [$entryId]);
+
+        if ($layout->getFieldByHandle($valueHandle) !== null && $layout->getFieldByHandle($sourceHandle) !== null) {
+            $globalSet->setFieldValue($valueHandle, $variable['value']);
+            $globalSet->setFieldValue($sourceHandle, $variable['source']);
+        } elseif ($variable['value'] !== '' || $variable['source'] !== '') {
+            $result['warnings'][] = "Fields '{$valueHandle}' / '{$sourceHandle}' not found on the '{$globalSetHandle}' global set — the global Call to Action's variable text was not written.";
+        }
+
+        if (!Craft::$app->getElements()->saveElement($globalSet, false)) {
+            $errors = implode(', ', $globalSet->getFirstErrors());
+            $result['warnings'][] = "Failed to relate shared CTA entry to '{$globalSetHandle}': {$errors}";
+            Craft::warning("ContentIQImporter: shared global CTA relation save failed: {$errors}", __METHOD__);
+
+            return 'failed';
+        }
+
+        $this->_globalCtaEntryIdLooked = false;
+
+        return 'saved';
     }
 
     /**
@@ -4305,6 +4845,47 @@ class ImportService extends Component
             $ctaBlock = $ctaBlocks[$ctaIndex];
             $ctaIndex++;
 
+            // Linked to a shared Call to Action entry (export 1.9.0).
+            if (SharedCta::sharedId($ctaBlock) !== null) {
+                if ($this->_ctaSource($ctaBlock) === 'global') {
+                    // The site-wide slot relates to the shared entry; the page
+                    // still drops its inline block and flips the footer switch.
+                    $globalKeysToRemove[] = $key;
+
+                    if ($this->_resolveSharedGlobalCta($ctaBlock, $result)) {
+                        $hasGlobalCta = true;
+
+                        $note                   = 'Call to Action → global footer CTA (shared entry)';
+                        $existingNotes          = $result['routingNotes'] ?? '';
+                        $result['routingNotes'] = $existingNotes === '' ? $note : $existingNotes . "\n\n" . $note;
+                    }
+
+                    continue;
+                }
+
+                $resolved = $this->_resolveSharedHostBlock($ctaBlock, $result, $dryRun);
+
+                if ($resolved['entryId'] === null) {
+                    // Dangling link-only host (G7) or a failed create: the
+                    // block is omitted; the warning is already on $result.
+                    $globalKeysToRemove[] = $key;
+                    continue;
+                }
+
+                $hasPageCta = true;
+                $entry['fields']['chooseCallToAction'] = [$resolved['entryId']];
+                $this->_applySharedVariableToBlock($entry, $ctaBlock, $result);
+
+                // The block is shared now: its old per-page entry is orphaned
+                // (release note) and must not be re-adopted later.
+                $blockId = isset($ctaBlock['id']) && $ctaBlock['id'] !== '' ? (string)$ctaBlock['id'] : null;
+                if ($pageId !== null && $pageId > 0 && $blockId !== null) {
+                    $this->_deleteStaleCtaMap($pageId, $blockId);
+                }
+
+                continue;
+            }
+
             if ($this->_ctaSource($ctaBlock) === 'global') {
                 $hasGlobalCta         = true;
                 $globalKeysToRemove[] = $key;
@@ -4479,6 +5060,14 @@ class ImportService extends Component
             $result['warnings'][] = 'Global CTA not updated — globals are locked and a global Call to Action is already chosen.';
 
             return;
+        }
+
+        // The slot currently relates a SHARED entry (owned by its Call to
+        // Action page): never overwrite it with this block's content. Create a
+        // separate global entry and relate that instead (globals are unlocked
+        // here, or the lock check above already returned).
+        if ($entry !== null && in_array((int)$entry->id, $this->_sharedCtaEntryIds(), true)) {
+            $entry = null;
         }
 
         $title          = $this->_extractCtaTitle($ctaBlock);

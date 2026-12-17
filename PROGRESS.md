@@ -2,6 +2,11 @@
 
 Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Durable knowledge belongs in `docs/`, not accumulated here.
 
+## Shared Call to Actions (2026-12-17, 1.45.0, committed locally, NOT tagged or released)
+
+- Schema 1.9.0 (slice C3): `X-ContentiQ-Capabilities: shared-cta` on every pull GET; CTA pages (`content_type: calls_to_action`) upsert ONE `callsToAction` entry via `contentiq_shared_cta_syncs` (`_importSharedCtaPage()`, ahead of Mappings, planner puts them first); hosts with `shared_id` relate it create-if-missing only (`_resolveSharedHostBlock()`), variable text -> `ctaVariableValue`/`ctaVariableSource` (global slot: `globalCtaVariable*`), `ctaVariable` mark -> `span.cta-variable`. Pure rules in `helpers/SharedCta.php`.
+- Tests: contract copy `tests/fixtures/shared-cta-contract.json` run through the real service with a seam double (724 pass). Docs: `docs/block-mapping.md`. Untested outside stubs (needs real Craft): the Craft I/O seams, CP save keeping the span, sync-screen group.
+
 ## Eyebrow style (2026-12-16, 1.44.0, released 2026-12-16)
 
 - Schema 1.8.0: inline `eyebrow` mark -> `<span class="eyebrows">` (`NodesRenderer::_wrapMark()`); a paragraph whose every text run carries it gets ONE outer span around the whole line (`_renderParagraphInline()`, used by both `render()` and `renderDocument()` paragraph paths, mark stripped from the runs), partial coverage falls back to per-run wrapping; hero `fields.eyebrow` (plain text) -> `<p><span class="eyebrows">…</span></p>` before the `<hN>` in the heading's own field (`_buildHeroInnerFields()`), escaped, absent/blank = unchanged. No schema-version gate exists in the importer, nothing to bump.

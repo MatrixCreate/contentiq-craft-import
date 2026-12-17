@@ -13,6 +13,7 @@
  */
 
 require __DIR__ . '/../src/helpers/GlobalsTransforms.php';
+require __DIR__ . '/../src/helpers/SharedCta.php';
 
 use matrixcreate\contentiqimporter\helpers\GlobalsTransforms;
 
@@ -4643,6 +4644,271 @@ $alImgSrc = file_get_contents(__DIR__ . '/../src/services/ImageImportService.php
 check('ImageImportService: keepInPlace disables relocation and the legacy-folder fallback', true, str_contains($alImgSrc, '$relocate   = !$keepInPlace && (') && str_contains($alImgSrc, '$legacyPath = $keepInPlace ? null :'));
 
 \matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $previousAlPlugin;
+
+// -----------------------------------------------------------------------------
+// Shared Call to Action entries (export schema 1.9.0, plugin 1.45.0).
+//
+// Runs the FROZEN wire contract (tests/fixtures/shared-cta-contract.json, a copy
+// of ContentiQ's contract.json) through the real ImportService against a test
+// double that overrides only the Craft I/O seams (lookup, save, map-row delete,
+// global slot, field-layout probe). The decisions under test are the real ones.
+// -----------------------------------------------------------------------------
+echo "\nShared Call to Action — frozen contract\n";
+
+use matrixcreate\contentiqimporter\helpers\SharedCta;
+use matrixcreate\contentiqimporter\services\ImportService;
+
+$sharedContract = json_decode(file_get_contents(__DIR__ . '/fixtures/shared-cta-contract.json'), true);
+
+/** First block of the first entry of a contract case. */
+function sharedCase(array $contract, int $i, int $entry = 0): array
+{
+    return $contract['cases'][$i]['entries'][$entry];
+}
+
+function sharedBlock(array $contract, int $i, int $entry = 0): array
+{
+    return sharedCase($contract, $i, $entry)['blocks'][0];
+}
+
+class SharedCtaTestService extends ImportService
+{
+    /** @var array<string,int> shared_id => entry id (the "CMS"). */
+    public array $entries = [];
+    public array $saves = [];
+    public array $staleDeleted = [];
+    public array $slot = [];
+    public array $blockFields = ['ctaVariableValue', 'ctaVariableSource'];
+    public int $nextId = 500;
+
+    protected function _lookupSharedCtaEntryId(string $sharedId): ?int
+    {
+        return $this->entries[$sharedId] ?? null;
+    }
+
+    protected function _loadSharedCtaEntryIds(): array
+    {
+        return array_values($this->entries);
+    }
+
+    protected function _saveSharedCtaEntry(string $sharedId, ?int $existingId, string $title, array $fieldValues, bool $viaHost, array &$result): ?int
+    {
+        $id = $existingId ?? ++$this->nextId;
+        $this->entries[$sharedId] = $id;
+        $this->saves[] = ['shared_id' => $sharedId, 'id' => $id, 'title' => $title, 'values' => $fieldValues, 'viaHost' => $viaHost];
+
+        return $id;
+    }
+
+    protected function _ctaBlockHasField(string $handle): bool
+    {
+        return in_array($handle, $this->blockFields, true);
+    }
+
+    protected function _deleteStaleCtaMap(int $pageId, string $blockId): void
+    {
+        $this->staleDeleted[] = [$pageId, $blockId];
+    }
+
+    protected function _relateGlobalSlotToSharedEntry(int $entryId, array $variable, array &$result): string
+    {
+        $this->slot[] = ['entry' => $entryId, 'variable' => $variable];
+
+        return 'saved';
+    }
+}
+
+$sharedImages = new class {
+    public function importFromField($value, $dryRun)
+    {
+        return ['id' => 900, 'filename' => 'boiler.jpg', 'reused' => false, 'warning' => null];
+    }
+};
+$sharedPlugin = new class {
+    public $nodes;
+    public $images;
+    public $imports;
+};
+$sharedPlugin->nodes   = $fakePlugin->nodes;
+$sharedPlugin->images  = $sharedImages;
+$sharedPlugin->imports = $fakePlugin->imports;
+$prevSharedPlugin      = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $sharedPlugin;
+
+/** A fresh double with an empty CMS and run state. */
+function newSharedService(): SharedCtaTestService
+{
+    $svc = new SharedCtaTestService();
+    (new ReflectionProperty(ImportService::class, '_config'))->setValue($svc, []);
+    $svc->beginRun();
+
+    return $svc;
+}
+
+/** Runs _resolveCtaBlocks() over one host block; returns [intent, matrixData, result]. */
+function runHostBlock(SharedCtaTestService $svc, array $block, int $pageId): array
+{
+    $matrix      = ['new1' => ['type' => 'callToAction', 'fields' => [], '_cta' => true]];
+    $consumption = ['new1' => [$block['id'] ?? 'R-1']];
+    $result      = ['warnings' => []];
+    $intent      = callPrivate($svc, '_resolveCtaBlocks', [&$matrix, &$consumption, [$block], &$result, false, $pageId]);
+
+    return [$intent, $matrix, $result];
+}
+
+// --- 1. CTA page entry upsert ------------------------------------------------
+$ctaEntry = sharedCase($sharedContract, 0);
+$svc      = newSharedService();
+$r1       = $svc->importPage($ctaEntry);
+
+check('CTA page: imported', [true, 'calls_to_action', null], [$r1['success'], $r1['contentType'], $r1['legacyUrl']]);
+check('CTA page: one entry created, keyed by shared_id', [['cta-page-101' => 501], 1], [$svc->entries, count($svc->saves)]);
+check('CTA page: title follows the ContentiQ page title', 'Boiler quote', $svc->saves[0]['title']);
+check('CTA page: not written via a host', false, $svc->saves[0]['viaHost']);
+check('CTA page: image written, background cleared', [[900], []], [$svc->saves[0]['values']['image'], $svc->saves[0]['values']['desktopBackgroundImage']]);
+check('CTA page: both buttons written', 2, count($svc->saves[0]['values']['actionButtons']));
+check('CTA page: no structure/redirect data (result entryId set)', 501, $r1['entryId']);
+
+$richText = $svc->saves[0]['values']['richText'];
+check('chip: ctaVariable mark renders as span.cta-variable', true, str_contains($richText, '<span class="cta-variable">your boiler</span>'));
+check('chip: coexists with the eyebrow span', true, str_contains($richText, '<span class="eyebrows">Spring offer: <span class="cta-variable">Boiler</span></span>'));
+
+// Re-sync is idempotent: same entry, no second one.
+$r2 = $svc->importPage($ctaEntry);
+check('CTA page re-sync: same entry updated, count unchanged', [501, 1, 2], [$r2['entryId'], count($svc->entries), count($svc->saves)]);
+check('CTA page re-sync: reports the entry as found', true, $r2['entryFound']);
+
+// Dry run resolves the same entry and writes nothing.
+$svcDry = newSharedService();
+$svcDry->entries = ['cta-page-101' => 777];
+$rDry = $svcDry->importPage($ctaEntry, true);
+check('CTA page dry run: resolves the existing entry, writes nothing', [777, 0], [$rDry['entryId'], count($svcDry->saves)]);
+
+// No-chip CTA page is a normal upsert.
+$svc2 = newSharedService();
+$r3   = $svc2->importPage(sharedCase($sharedContract, 1));
+check('no-chip CTA page: upserts, no chip span', [true, false], [$r3['success'], str_contains($svc2->saves[0]['values']['richText'], 'cta-variable')]);
+
+// --- 2. Carried host: create-if-missing ONLY ---------------------------------
+$carried = sharedBlock($sharedContract, 2);
+$svc     = newSharedService();
+[$intent, $matrix, $res] = runHostBlock($svc, $carried, 202);
+$sid = SharedCta::sharedId($carried);
+check('carried host: entry created once from the carried content', [1, true, $sid], [count($svc->saves), $svc->saves[0]['viaHost'], $svc->saves[0]['shared_id']]);
+check('carried host: block relates to the new entry', [$svc->entries[$sid]], $matrix['new1']['fields']['chooseCallToAction']);
+check('carried host: variable value on the block', ['Boiler repair', ''], [$matrix['new1']['fields']['ctaVariableValue'], $matrix['new1']['fields']['ctaVariableSource']]);
+check('carried host: placeholder marker removed, footer switch OFF', [false, false], [isset($matrix['new1']['_cta']), $intent]);
+
+runHostBlock($svc, $carried, 203);
+check('carried host: a second host in the run does not write again', 1, count($svc->saves));
+
+$svc = newSharedService();
+$svc->entries[$sid] = 321;
+[, $matrix] = runHostBlock($svc, $carried, 202);
+check('carried host: existing entry is NEVER updated by a host', [0, [321]], [count($svc->saves), $matrix['new1']['fields']['chooseCallToAction']]);
+
+// --- 3. Link-only host relates; never writes ---------------------------------
+$linkOnly = sharedBlock($sharedContract, 3);
+$svc      = newSharedService();
+$svc->entries[SharedCta::sharedId($linkOnly)] = 444;
+[, $matrix] = runHostBlock($svc, $linkOnly, 212);
+check('link-only host: relates to the existing entry, no save', [[444], 0], [$matrix['new1']['fields']['chooseCallToAction'], count($svc->saves)]);
+check('link-only host: carriesContent is false (empty nodes/buttons/images)', false, SharedCta::carriesContent($linkOnly));
+check('link-only host: stale (page, block) CTA map row deleted', [[212, 'R-1']], $svc->staleDeleted);
+
+// --- 4. Dangling link-only (G7) ----------------------------------------------
+$dangling = sharedBlock($sharedContract, 11);
+$svc      = newSharedService();
+[, $matrix, $res] = runHostBlock($svc, $dangling, 292);
+check('dangling link-only: block omitted, nothing created, one warning', [[], 0, 1], [$matrix, count($svc->saves), count($res['warnings'])]);
+
+// --- 5. Variable text --------------------------------------------------------
+foreach ([5 => 'typed', 6 => 'host title', 7 => 'empty text= → host title', 8 => 'blank host title'] as $caseNo => $label) {
+    $blk = sharedBlock($sharedContract, $caseNo);
+    $svc = newSharedService();
+    $svc->entries[SharedCta::sharedId($blk)] = 600;
+    [, $matrix] = runHostBlock($svc, $blk, 1);
+    $expected = $blk['fields']['variable_value'] ?? '';
+    check("variable ({$label}): variable_value stored as sent", [$expected, ''], [$matrix['new1']['fields']['ctaVariableValue'], $matrix['new1']['fields']['ctaVariableSource']]);
+}
+check('blank host title: no variable_value key on the wire, nothing invented', false, array_key_exists('variable_value', sharedBlock($sharedContract, 8)['fields']));
+
+// Site without the variable fields: block still related, one warning, no throw.
+$svc = newSharedService();
+$svc->blockFields = [];
+$svc->entries[SharedCta::sharedId($carried)] = 5;
+[, $matrix, $res] = runHostBlock($svc, $carried, 202);
+check('missing variable fields: relation still written, fields skipped, warned once', [[5], false, 1], [$matrix['new1']['fields']['chooseCallToAction'], isset($matrix['new1']['fields']['ctaVariableValue']), count($res['warnings'])]);
+
+// --- 6. Global slot (G1) -----------------------------------------------------
+$global = sharedBlock($sharedContract, 9);
+$svc    = newSharedService();
+[$intent, $matrix] = runHostBlock($svc, $global, 272);
+check('global host: slot related with variable_source page_title, no value', [true, 1, ['value' => '', 'source' => 'page_title']], [$intent, count($svc->slot), $svc->slot[0]['variable']]);
+check('global host: inline block dropped, entry created once if missing', [[], 1], [$matrix, count($svc->saves)]);
+
+$two   = $sharedContract['cases'][10]['entries'];
+$svc   = newSharedService();
+runHostBlock($svc, $two[0]['blocks'][0], 283);
+runHostBlock($svc, $two[1]['blocks'][0], 284);
+check('two global hosts: first wins — slot related once, to the first entry', [1, $svc->entries['cta-page-281']], [count($svc->slot), $svc->slot[0]['entry']]);
+check('two global hosts: later host still create-if-missing for its own entry', true, isset($svc->entries['cta-page-282']));
+check('two global hosts: claim survives a batch boundary (exportRunState)', ['globalCtaClaimed' => true], $svc->exportRunState());
+
+// --- 7. Dry run resolves like a real run (same code, write gated) ------------
+$svc = newSharedService();
+$svc->entries[SharedCta::sharedId($linkOnly)] = 444;
+$dryRes = ['warnings' => []];
+$claimed = [];
+check('dry run: link-only resolves to the existing entry', 444, callPrivate($svc, '_resolveCtaEntry', [$linkOnly, &$dryRes, true, 212, &$claimed]));
+$svc = newSharedService();
+$dryRes = ['warnings' => []];
+check('dry run: missing + carried → would create, writes nothing', [null, 0], [callPrivate($svc, '_resolveCtaEntry', [$carried, &$dryRes, true, 202, &$claimed]), count($svc->saves)]);
+$dryRes = ['warnings' => []];
+callPrivate($svc, '_resolveCtaEntry', [$dangling, &$dryRes, true, 292, &$claimed]);
+check('dry run: dangling link-only warns like a real run', 1, count($dryRes['warnings']));
+
+// --- 8. Per-page CTAs never adopt a shared entry -----------------------------
+$svc = newSharedService();
+$svc->entries['cta-page-101'] = 501;
+check('shared entry ids are the protected set per-page CTAs must exclude', [501], callPrivate($svc, '_sharedCtaEntryIds'));
+$importSrc = file_get_contents(__DIR__ . '/../src/services/ImportService.php');
+check('_resolveCtaEntry excludes protected ids from mapped lookup AND title fallback', true,
+    substr_count($importSrc, "in_array((int)\$mappedElementId, \$protectedIds, true)") === 2
+    && substr_count($importSrc, "\$titleQuery->id(array_merge(['not'], \$protectedIds))") === 2);
+check('legacy global CTA never overwrites a shared entry in the slot', true, str_contains($importSrc, 'in_array((int)$entry->id, $this->_sharedCtaEntryIds(), true)'));
+
+// --- 9. Unchanged paths ------------------------------------------------------
+check('unlinked CTA block: no shared_id, source untouched', [null, 'page'], [SharedCta::sharedId(sharedBlock($sharedContract, 13)), callPrivate($svc, '_ctaSource', [sharedBlock($sharedContract, 13)])]);
+check('broken link falls back to a per-page block (no shared_id)', null, SharedCta::sharedId(sharedBlock($sharedContract, 12)));
+$noCapHost = sharedBlock($sharedContract, 14, 1);
+check('no-capability pull: the host carries the CTA content (old importer path)', [true, true], [SharedCta::carriesContent($noCapHost), SharedCta::sharedId($noCapHost) !== null]);
+check('no-capability pull: no calls_to_action entry in the envelope', [], array_values(array_filter(
+    $sharedContract['cases'][14]['entries'],
+    fn($e) => ($e['document']['content_type'] ?? null) === 'calls_to_action',
+)));
+check('unknown mark still renders as plain text (old behaviour)', '<p>hello</p>', $sharedPlugin->nodes->render([
+    ['type' => 'paragraph', 'text' => 'hello', 'content' => [['type' => 'text', 'text' => 'hello', 'marks' => [['type' => 'bananas']]]]],
+]));
+
+// --- 10. Planner: CTA pages first --------------------------------------------
+$ctaPlan = (new \matrixcreate\contentiqimporter\services\SyncPlanner())->plan(['pages' => [
+    ['document' => ['id' => 1, 'slug' => 'home', 'is_homepage' => false, 'content_type' => null]],
+    ['document' => ['id' => 2, 'slug' => 'about', 'is_homepage' => false, 'content_type' => null]],
+    ['document' => ['id' => 101, 'slug' => 'about', 'is_homepage' => false, 'content_type' => 'calls_to_action']],
+]]);
+check('planner: Call to Action pages get the lowest run positions', [[101, 0], [1, 1], [2, 2]], array_map(fn($p) => [$p['contentiq_page_id'], $p['position']], $ctaPlan['pages']));
+check('planner: a CTA slug never flags a page slug as duplicate', [false, false, false], array_column($ctaPlan['pages'], 'duplicate_slug'));
+
+// --- 11. Capability header ---------------------------------------------------
+$apiSrc = file_get_contents(__DIR__ . '/../src/services/ContentIQApiService.php');
+$cpSrc  = file_get_contents(__DIR__ . '/../src/controllers/CpController.php');
+check('capability header sent on every pull GET (service + widget fetch)', [true, true], [
+    str_contains($apiSrc, "'X-ContentiQ-Capabilities' => 'shared-cta'"),
+    str_contains($cpSrc, "'X-ContentiQ-Capabilities' => 'shared-cta'"),
+]);
+
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevSharedPlugin;
 
 // -----------------------------------------------------------------------------
 // Summary.

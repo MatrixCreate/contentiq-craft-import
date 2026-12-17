@@ -1063,6 +1063,10 @@ class NodesRenderer extends Component
             'underline' => "<u>{$inner}</u>",
             'smaller'   => "<span class=\"smaller\">{$inner}</span>",
             'eyebrow'   => "<span class=\"eyebrows\">{$inner}</span>",
+            // Shared Call to Action "varies by page" chip (export 1.9.0). The
+            // starter's templates swap the text inside this span for the
+            // block's variable value; the example text stays when there is none.
+            'ctaVariable' => "<span class=\"cta-variable\">{$inner}</span>",
             'link'      => $this->_wrapLink($mark, $inner),
             default     => $inner,
         };
