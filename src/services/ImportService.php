@@ -5661,7 +5661,7 @@ class ImportService extends Component
         if (!$this->_actionButtonHasLabelContentField()) {
             if ($has && !$this->_labelContentFieldWarned) {
                 $this->_labelContentFieldWarned = true;
-                $result['warnings'][] = "Field 'labelContent' not found on the 'actionButton' entry type — a button's variable text was not written, so the button shows its example text. Apply the starter's project config.";
+                $result['warnings'][] = "The actionButton entry type has no labelContent field, so buttons show their example text instead of each page's text. Apply the starter's project config to add it.";
             }
 
             return [];
