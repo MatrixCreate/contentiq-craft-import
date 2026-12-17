@@ -536,7 +536,9 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
 
         // Track slug → entry ID for card ref lookups and later-batch parent
         // resolution.
-        if ($entryId !== null && $slug !== '') {
+        // A Call to Action page's slug is never an answer for a card/parent
+        // lookup (it can share a slug with a real page).
+        if ($entryId !== null && $slug !== '' && $contentType !== SharedCta::CONTENT_TYPE) {
             $this->_slugToEntryId[$slug] = $entryId;
         }
 

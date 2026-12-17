@@ -4868,6 +4868,44 @@ $dryRes = ['warnings' => []];
 callPrivate($svc, '_resolveCtaEntry', [$dangling, &$dryRes, true, 292, &$claimed]);
 check('dry run: dangling link-only warns like a real run', 1, count($dryRes['warnings']));
 
+// --- 7b. Dry run == real run decisions (amendment 7) --------------------------
+/** Runs _resolveCtaBlocks() over a host list; returns [decisions, warnings, saves, slot count]. */
+function runDecisions(array $blocks, bool $dryRun, array $existing = []): array
+{
+    $svc          = newSharedService();
+    $svc->entries = $existing;
+    $matrix       = [];
+    $consumption  = [];
+    foreach ($blocks as $i => $b) {
+        $matrix["new{$i}"]      = ['type' => 'callToAction', 'fields' => [], '_cta' => true];
+        $consumption["new{$i}"] = ['R-' . $i];
+    }
+    $result = ['warnings' => []];
+    $before = $svc->entries;
+    callPrivate($svc, '_resolveCtaBlocks', [&$matrix, &$consumption, $blocks, &$result, $dryRun, 1]);
+
+    return [$result['sharedCtaDecisions'] ?? [], count($result['warnings']), $dryRun ? [$before === $svc->entries, count($svc->saves), count($svc->slot)] : null];
+}
+
+$dryScenarios = [
+    'dangling link-only'  => [[$dangling], []],
+    'carried create'      => [[$carried, $carried], []],
+    'link-only relate'    => [[$linkOnly], [SharedCta::sharedId($linkOnly) => 444]],
+    'two globals'         => [[$two[0]['blocks'][0], $two[1]['blocks'][0]], []],
+];
+foreach ($dryScenarios as $label => [$blocks, $existing]) {
+    $dry  = runDecisions($blocks, true, $existing);
+    $real = runDecisions($blocks, false, $existing);
+    check("dry run == real run decisions: {$label}", [$real[0], $real[1]], [$dry[0], $dry[1]]);
+    check("dry run writes nothing: {$label}", [true, 0, 0], $dry[2]);
+}
+check('dry run: decisions are non-trivial (two globals → create, slot, create, discard)', ['create', 'slot', 'create', 'discard'], array_map(fn($d) => $d['action'], runDecisions([$two[0]['blocks'][0], $two[1]['blocks'][0]], true)[0]));
+
+// importPage() dry run reaches the host resolver too (page with a dangling host).
+$importSrcDry = file_get_contents(__DIR__ . '/../src/services/ImportService.php');
+check('importPage dry run calls _resolveCtaBlocks with $dryRun = true before returning', true, str_contains($importSrcDry, '$this->_resolveCtaBlocks($dryMatrix, $dryConsumption, $ctaBlocks, $result, true, $pageId);'));
+check('ImportPagesJob never maps a Call to Action slug to an entry id', true, str_contains(file_get_contents(__DIR__ . '/../src/jobs/ImportPagesJob.php'), "\$slug !== '' && \$contentType !== SharedCta::CONTENT_TYPE"));
+
 // --- 8. Per-page CTAs never adopt a shared entry -----------------------------
 $svc = newSharedService();
 $svc->entries['cta-page-101'] = 501;

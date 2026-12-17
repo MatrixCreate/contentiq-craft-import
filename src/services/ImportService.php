@@ -115,6 +115,17 @@ class ImportService extends Component
      */
     private bool $_variableFieldWarned = false;
 
+    /**
+     * Dry-run bookkeeping so a dry run decides like a real run without
+     * writing: shared ids it WOULD have created, and whether it already
+     * claimed the global slot. Reset by beginRun().
+     *
+     * @var array<string, bool>
+     */
+    private array $_dryRunSharedCreated = [];
+
+    private bool $_dryRunGlobalClaimed = false;
+
     // Public Methods
     // =========================================================================
 
@@ -137,6 +148,8 @@ class ImportService extends Component
     public function beginRun(): void
     {
         $this->_globalCtaResolvedThisRun = false;
+        $this->_dryRunSharedCreated      = [];
+        $this->_dryRunGlobalClaimed      = false;
         $this->_globalCtaEntryId         = null;
         $this->_globalCtaEntryIdLooked   = false;
         $this->_sharedCtaMemo            = [];
@@ -435,6 +448,12 @@ class ImportService extends Component
             // 9. Dry run — stop before any writes.
             // -----------------------------------------------------------------------
             if ($dryRun) {
+                // Shared-host decisions are reported like a real run, with no
+                // writes (amendment 7) — see _resolveCtaBlocks().
+                $dryMatrix      = [];
+                $dryConsumption = [];
+                $this->_resolveCtaBlocks($dryMatrix, $dryConsumption, $ctaBlocks, $result, true, $pageId);
+
                 $result['success'] = true;
 
                 return $result;
@@ -4247,19 +4266,28 @@ class ImportService extends Component
     {
         $sharedId   = (string)SharedCta::sharedId($ctaBlock);
         $existingId = $this->_sharedEntryId($sharedId);
-        $action     = SharedCta::hostAction($ctaBlock, $existingId !== null);
+        // A dry run remembers what it WOULD have created, so a second host in
+        // the same run relates to it like it would for real.
+        $exists     = $existingId !== null || ($dryRun && isset($this->_dryRunSharedCreated[$sharedId]));
+        $action     = SharedCta::hostAction($ctaBlock, $exists);
 
         if ($action === 'relate') {
+            $result['sharedCtaDecisions'][] = ['shared_id' => $sharedId, 'action' => 'relate'];
+
             return ['entryId' => $existingId, 'action' => 'relate'];
         }
 
         if ($action === 'omit') {
-            $result['warnings'][] = "Call to Action '{$sharedId}' is linked but has not been imported yet and this block carries no content — the block was left out. Sync the Calls to Action page first.";
+            $result['warnings'][]           = "Call to Action '{$sharedId}' is linked but has not been imported yet and this block carries no content — the block was left out. Sync the Calls to Action page first.";
+            $result['sharedCtaDecisions'][] = ['shared_id' => $sharedId, 'action' => 'omit'];
 
             return ['entryId' => null, 'action' => 'omit'];
         }
 
         if ($dryRun) {
+            $this->_dryRunSharedCreated[$sharedId] = true;
+            $result['sharedCtaDecisions'][]        = ['shared_id' => $sharedId, 'action' => 'create'];
+
             return ['entryId' => null, 'action' => 'create'];
         }
 
@@ -4267,10 +4295,13 @@ class ImportService extends Component
         $entryId = $this->_saveSharedCtaEntry($sharedId, null, $this->_extractCtaTitle($ctaBlock), $values, true, $result);
 
         if ($entryId === null) {
+            $result['sharedCtaDecisions'][] = ['shared_id' => $sharedId, 'action' => 'omit'];
+
             return ['entryId' => null, 'action' => 'omit'];
         }
 
         $this->_sharedCtaMemo[$sharedId] = $entryId;
+        $result['sharedCtaDecisions'][]  = ['shared_id' => $sharedId, 'action' => 'create'];
 
         return ['entryId' => $entryId, 'action' => 'create'];
     }
@@ -4286,17 +4317,34 @@ class ImportService extends Component
      *
      * @param array $ctaBlock A raw call_to_action block (source global, shared_id set).
      * @param array &$result
+     * @param bool  $dryRun   Same decisions, no writes (the slot claim is tracked
+     *                        in $_dryRunGlobalClaimed, never the real flag).
      * @return bool True when this block resolved or the run was already claimed
      *              (the page still drops its inline block and flips the footer
      *              switch); false when nothing could be resolved (dangling link).
      */
-    private function _resolveSharedGlobalCta(array $ctaBlock, array &$result): bool
+    private function _resolveSharedGlobalCta(array $ctaBlock, array &$result, bool $dryRun = false): bool
     {
         // Carried content is create-if-missing for THIS block's own entry even
         // when the slot is already claimed (fixture: two global hosts).
-        $resolved = $this->_resolveSharedHostBlock($ctaBlock, $result, false);
+        $resolved = $this->_resolveSharedHostBlock($ctaBlock, $result, $dryRun);
+        $claimed  = $dryRun ? $this->_dryRunGlobalClaimed : $this->_globalCtaResolvedThisRun;
+        $sharedId = (string)SharedCta::sharedId($ctaBlock);
 
-        if ($this->_globalCtaResolvedThisRun) {
+        if ($claimed) {
+            $result['sharedCtaDecisions'][] = ['shared_id' => $sharedId, 'action' => 'discard'];
+
+            return true;
+        }
+
+        if ($resolved['action'] === 'omit') {
+            return false;
+        }
+
+        if ($dryRun) {
+            $this->_dryRunGlobalClaimed = true;
+            $result['sharedCtaDecisions'][] = ['shared_id' => $sharedId, 'action' => 'slot'];
+
             return true;
         }
 
@@ -4309,6 +4357,7 @@ class ImportService extends Component
         // A save failure doesn't claim the run — the next global block gets its turn.
         if ($outcome !== 'failed') {
             $this->_globalCtaResolvedThisRun = true;
+            $result['sharedCtaDecisions'][]  = ['shared_id' => $sharedId, 'action' => 'slot'];
         }
 
         return $outcome !== 'failed';
@@ -4790,10 +4839,13 @@ class ImportService extends Component
      * (not per block, since it's a single aggregate decision over every CTA
      * block rather than a property of any one of them) — see the loop below.
      *
-     * Never called during a dry run — both callers already gate the whole CTA
-     * step behind `!$dryRun` (dry-run reporting stops before any CTA writes;
-     * see importPage()'s step 9) — the $dryRun === true guard below is
-     * defensive only.
+     * Dry run: only shared-linked blocks (`fields.shared_id`) are resolved, via
+     * _resolveSharedHostBlock()/_resolveSharedGlobalCta() with writes gated, so
+     * the dry run reports the same decisions as a real run (relate / would
+     * create / dangling omit + warning / global first-wins discard — all
+     * recorded in $result['sharedCtaDecisions']). $matrixData is not touched
+     * and null is returned. Per-page and legacy-global blocks stay unreported
+     * on a dry run, as before.
      *
      * @param array<string, array> $matrixData Built matrix data (byref — global-
      *                              routed placeholders are removed).
@@ -4817,7 +4869,23 @@ class ImportService extends Component
         bool $dryRun,
         ?int $pageId,
     ): ?bool {
-        if ($dryRun || empty($ctaBlocks)) {
+        if (empty($ctaBlocks)) {
+            return null;
+        }
+
+        if ($dryRun) {
+            foreach ($ctaBlocks as $ctaBlock) {
+                if (SharedCta::sharedId($ctaBlock) === null) {
+                    continue;
+                }
+
+                if ($this->_ctaSource($ctaBlock) === 'global') {
+                    $this->_resolveSharedGlobalCta($ctaBlock, $result, true);
+                } else {
+                    $this->_resolveSharedHostBlock($ctaBlock, $result, true);
+                }
+            }
+
             return null;
         }
 
@@ -4852,7 +4920,7 @@ class ImportService extends Component
                     // still drops its inline block and flips the footer switch.
                     $globalKeysToRemove[] = $key;
 
-                    if ($this->_resolveSharedGlobalCta($ctaBlock, $result)) {
+                    if ($this->_resolveSharedGlobalCta($ctaBlock, $result, false)) {
                         $hasGlobalCta = true;
 
                         $note                   = 'Call to Action → global footer CTA (shared entry)';
@@ -5467,21 +5535,20 @@ class ImportService extends Component
         // 'page'-source blocks create/update a per-page callToActionEntry and
         // patch the matrixData placeholder; 'global'-source blocks drop the
         // placeholder entirely and route to the shared footer CTA instead.
-        // Skipped on a dry run — no writes.
+        // A dry run reports the shared-host decisions only — no writes.
         $matrixData            = $built['matrixData'];
         $blockKeyConsumption   = $built['blockKeyConsumption'] ?? [];
         $footerGlobalCtaIntent = null;
 
-        if (!$dryRun) {
-            $footerGlobalCtaIntent = $this->_resolveCtaBlocks(
-                $matrixData,
-                $blockKeyConsumption,
-                $ctaBlocks,
-                $result,
-                $dryRun,
-                $pageId,
-            );
-        }
+        // On a dry run only the shared-host decisions are reported (no writes).
+        $footerGlobalCtaIntent = $this->_resolveCtaBlocks(
+            $matrixData,
+            $blockKeyConsumption,
+            $ctaBlocks,
+            $result,
+            $dryRun,
+            $pageId,
+        );
 
         // Out params for the caller's post-save _writeNestedActionButtons()
         // call (see this method's docblock) — set after CTA routing, so they

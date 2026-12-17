@@ -794,7 +794,7 @@ One `callsToAction` entry can serve many pages. Identity lives in its OWN table,
 - **A host block** with `fields.shared_id` relates the page's `callToAction` Matrix block's
   `chooseCallToAction` to the entry. Create-if-missing ONLY (never an update): carried content
   creates a missing entry (with an UNLOCKED sync row so the CTA page's own sync can overwrite
-  that fallback copy); a link-only host (empty nodes/buttons/images) whose entry is missing warns
+  that fallback copy: it stays unlocked until the CTA page's first sync, which overwrites and locks it, so a CMS edit made in between is lost); a link-only host (empty nodes/buttons/images) whose entry is missing warns
   and the block is omitted (G7). A block that becomes shared deletes its stale
   `(page_id, block_id)` row (the old per-page entry is orphaned). Shared entry ids are excluded
   from the per-page mapped lookup and title fallback, and `_resolveGlobalCtaEntry()` never
@@ -807,8 +807,11 @@ One `callsToAction` entry can serve many pages. Identity lives in its OWN table,
   The existing globals-consent lock applies to overwriting an already-chosen slot.
 - **Chip.** The `ctaVariable` mark renders as `<span class="cta-variable">…</span>`; the starter's
   templates swap its text for the variable value. Unknown marks still render as plain text.
-- **Dry run** runs the same `_resolveSharedHostBlock()` with the write gated, so it resolves the
-  same entry as a real run.
+- **Dry run** goes through the same `_resolveSharedHostBlock()` / `_resolveSharedGlobalCta()` with
+  writes gated (`_resolveCtaBlocks($dryRun)`), so it reports the same decisions as a real run
+  (relate / would create / dangling omit + warning / global first-wins discard) in
+  `$result['sharedCtaDecisions']`, tracking would-create ids and the slot claim in dry-run-only state.
+  Per-page blocks are still not resolved on a dry run.
 
 ### Source routing (`fields.source`: `'page'` | `'global'`)
 

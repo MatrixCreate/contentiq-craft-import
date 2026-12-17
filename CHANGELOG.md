@@ -16,6 +16,7 @@ Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/c
 - Needs the starter's project config: `ctaVariableValue` and `ctaVariableSource` on the `callToAction` block, and `globalCtaVariableValue` / `globalCtaVariableSource` on the Global Content set. Without them the link still works and the page report warns once.
 - A page's block that becomes a shared Call to Action leaves its old per-page entry behind, unused. Delete it by hand if you want it gone.
 - A page that links to a Call to Action that was exported before but isn't in Craft yet (a fresh site) leaves that block out and warns. Sync the Calls to Action page first.
+- A fallback entry created by a linking page (when the Call to Action page hasn't synced yet) stays UNLOCKED until that Call to Action page's first sync, which then overwrites it with the page's content and locks it. A CMS edit made to the fallback in between is overwritten.
 - Run the plugin migration (adds `contentiq_shared_cta_syncs`).
 
 ## 1.44.0 - 2026-12-16
