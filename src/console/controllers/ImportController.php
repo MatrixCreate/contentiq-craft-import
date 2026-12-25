@@ -220,6 +220,20 @@ class ImportController extends Controller
         // call, whether the file below turns out to be single-page or batch
         // — both are one run.
         $importService->beginRun();
+        ContentIQImporter::$plugin->images->forgetLockedGalleries([], $this->_heldEntryIds($data, $importService));
+
+        // Re-key moved files before any page looks one up.
+        $rekeyWarning = ContentIQImporter::$plugin->assetRekey->run($this->dryRun);
+
+        if ($rekeyWarning !== null) {
+            $this->warning($rekeyWarning);
+        }
+
+        $replacedWarning = ContentIQImporter::$plugin->assetRekey->setAsideReplaced($this->dryRun);
+
+        if ($replacedWarning !== null) {
+            $this->warning($replacedWarning);
+        }
 
         // Batch format has a top-level 'pages' array.
         if (isset($data['pages']) && is_array($data['pages'])) {
@@ -267,6 +281,25 @@ class ImportController extends Controller
 
     // Private Methods
     // =========================================================================
+
+    /**
+     * Matched pages with no sync row are skipped as locked, unless --force, so
+     * their galleries are protected for the whole run.
+     *
+     * @param array $data The decoded file, batch or single page.
+     * @param \matrixcreate\contentiqimporter\services\ImportService $importService
+     * @return int[]
+     */
+    private function _heldEntryIds(array $data, $importService): array
+    {
+        if ($this->force) {
+            return [];
+        }
+
+        $batch = isset($data['pages']) && is_array($data['pages']);
+
+        return $importService->unsyncedMatchedEntryIds($batch ? $data['pages'] : [$data]);
+    }
 
     /**
      * Runs a batch import by looping over each page through the single-page pipeline.
@@ -561,9 +594,10 @@ class ImportController extends Controller
                     // Asset filing never touches entry content, so it's
                     // exempt from the lock — file this page's
                     // assets[]/files[] (and relocate under 'sitemap') even
-                    // though nothing else runs for it. See
+                    // though nothing else runs for it, leaving its gallery
+                    // folders as they are. See
                     // ImportService::importPageAssetsOnly().
-                    $assetsOnly = $importService->importPageAssetsOnly($data, $this->dryRun);
+                    $assetsOnly = $importService->importPageAssetsOnly($data, $this->dryRun, $existingEntry);
 
                     if ($this->_hasAnyAssetActivity($assetsOnly['pageAssets']) || $this->_hasAnyAssetActivity($assetsOnly['pageFiles'])) {
                         $this->stdout('  Page assets: ' . $this->_formatAssetCounts($assetsOnly['pageAssets']) . "\n");

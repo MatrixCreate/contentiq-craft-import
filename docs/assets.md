@@ -43,8 +43,8 @@ PDFs) through `ImageImportService` as a step independent of any Matrix/hero/
 SEO/card field — see `ImportService::_importPageAssets()`. Nothing here
 attaches to an entry field; it only creates/reuses/relocates Craft assets
 and records their key mapping, same idempotency as every other image path.
-This runs for a locked entry too (`ImportService::importPageAssetsOnly()`) —
-asset filing never touches entry content, so it's exempt from the lock.
+This runs for a locked entry too (`ImportService::importPageAssetsOnly()`),
+except in its gallery folders (see "A locked page's galleries").
 
 **`linked_assets[]` (schema 1.7.0, 1.43.0).** The files a page's links and
 buttons point at, same item shape as `files[]`. `_importPageAssets()` imports
@@ -151,6 +151,14 @@ be imported at all — a thrown exception, or `ImageImportService` returning
 `null` (a download failure, an unrecognisable item) — so a payload item is
 never silently absent from the count with no explanation.
 
+**One file that fails is one line.** Every "Could not import …" line for a page
+(the page's lists, block, hero, card, SEO and CTA images) first asks
+`ImageImportService::claimFailureReport()`, which answers once per file per
+page, asked afresh by `importPage()` and `importPageAssetsOnly()`. A file is its
+key (its url without one), never its name. The counts still
+count each list entry. Text & Media and hero video lines are separate: they say
+what happened to the block.
+
 **Dry run never creates a folder record.** `_preparePageAssetTargets()`
 threads `$dryRun` straight into `prepare()`/`prepareDocuments()`, which
 resolve read-only (`findFolder()`) on a dry run instead of
@@ -169,12 +177,213 @@ on every export entry — `[{name, sort_order}]`, the page's own asset folders,
 assets are filed, and counts only folders that did not already exist as
 `folders.created` on the page result (shown as "N new folder(s)" in the Sync
 Report and `Page folders: N created` on the CLI; omitted when zero). It runs
-for locked entries too (like asset filing), never on a dry run / CP Preview,
+for locked entries too (an empty folder changes no gallery), never on a dry run / CP Preview,
 and is a no-op under `'flat'` or when `folders` is absent (older ContentIQ).
 Names that sanitise to the same segment collapse into one folder. Craft never
 deletes or renames folders: renaming a folder in ContentIQ leaves the old
 (possibly empty) one behind, and Craft lists folders alphabetically, so
 `sort_order` is not reflected.
+
+---
+
+## Moved and Unsorted files (export 1.12.0, 1.48.0)
+
+**Re-key.** `AssetRekeyService::run()` asks `GET assets/moved` at the start of
+every sync, before globals and pages, and changes `contentiq_asset_syncs.image_key`
+from `from` to `to`. Nothing else changes; the normal rules then find the file
+under its new key. A pair is skipped (the file is downloaded again, a second
+copy) when: `from` isn't stored exactly (case included); `to` is already
+stored; the asset **element's** `dateCreated` is older than `not_before` or
+missing (the sync row's date is no use: adoption writes it late); or another,
+older row owns the same element. Never loosen these: the failure they prevent
+is another picture on a client's site. Rules: `helpers/AssetRekey.php`.
+
+**A second move.** The copy of a file that moved once is older than its next
+move, so the date alone would refuse it. Each re-key therefore notes, in the
+same UPDATE, the key it set and the element it set it for (`rekeyed_key`,
+`rekeyed_element_id`). While both still match the row, the note stands in for
+the date check and for nothing else. No note, no columns yet (code loaded
+before `craft up`) or a failed write means the date rule, with no warning.
+`_upsertAssetMap()` clears the note when it changes a row's element. A pair
+whose `from` is another pair's `to` is skipped (a chain).
+
+**Replaced files.** Straight after the re-key, `AssetRekeyService::setAsideReplaced()`
+asks `GET assets/fingerprints` (what is at each key now) and renames the key of
+every copy that no longer matches to `{key}#replaced-{sync row id}`, key part cut
+to fit 255, re-key note cleared in the same write. No ContentiQ key answers to
+that, so the passes that follow download the file as a new asset. The old asset,
+its file and every page using it stay. The row stays too: without it Step B would
+adopt the old asset by name and bring the old picture straight back. Rules:
+`helpers/AssetFingerprint.php`.
+
+- With a record (`source_sha256`): set aside only when the sha256 differs.
+- The record is the sha256 of the temp file **as downloaded**, taken before
+  `saveElement`. Never hash the saved asset or compare sizes: Craft re-encodes
+  raster images when it saves them outside a control panel request.
+- Without one (copies from before 1.48.0, and filename adoptions): kept only if
+  the asset element's `dateCreated` (UTC) is at or after `bytes_since`, and at
+  or after `key_since` or a valid re-key note. ContentiQ's sha256 is never
+  stored for a copy that wasn't downloaded here.
+- A key ContentiQ doesn't list is left alone. `complete: false`, a failed
+  request or a failed write put one warning on the report; a 404 is silent. A
+  dry run asks nothing and writes nothing.
+- A failed download afterwards clears the field, as for any new image.
+- A format slip never sets a copy aside: a bad sha256, or with no record an
+  unreadable date, keeps the copy and counts towards the warning.
+- Preview (dry run) counts a replaced file as reused.
+
+**Step B adoption** (and the legacy-folder hit). An unclaimed same-named asset
+is taken only if its `dateCreated` is at or after both `bytes_since` and
+`key_since` (`AssetFingerprint::mayAdopt()`); otherwise the file is downloaded
+beside it. With no key, no readable entry (older ContentiQ, failed request) or
+on a dry run it is adopted as before. So a file Craft had before ContentiQ did
+gets ContentiQ's copy once; alt text and focal point set on the old asset no
+longer show on that page. The list is kept in memory
+(`AssetRekeyService::fingerprintFor()`, one short request if none is loaded)
+and dropped by each pass, each page batch and `ImageImportService::reset()`.
+
+**Gallery folders.** A folder-mode gallery lists every file directly in its
+folder, so it must show the new picture and never both.
+`moveReplacedFromProtectedFolders()` moves old copies in the R9 protected
+folders into a `Replaced` sub-folder, only where the key's current copy is in
+that folder, or this page's own `assets[]` puts the key in another place and its
+current copy exists (moved out of the gallery and replaced). A current copy
+merely existing is not enough: another page may have fetched it, with this
+page's list still putting the key here. A key ending `#replaced-N` is never a current key.
+
+- set-aside copies (an element that also holds a current row never moves);
+- same-named files Step B refused as too old. One directly in a gallery folder
+  of the page gets a set-aside row at refusal (`_setAsideRefused()`), so it
+  moves like any other, on this sync or a later one. Elsewhere it gets no row.
+
+It runs once per page, after the last image import: block, hero, card, SEO and
+CTA pictures on a page or collection child. Never on a locked page, never for a
+page that isn't in the sync, and never on a dry run.
+
+It also covers a folder this page files an image into that another page's
+gallery shows, if no locked page shows it and the current copy
+is now in it. So when a new file was diverted (below), the sync of the page that
+uses it, after the other page is unlocked, moves it back and puts the old copy
+in `Replaced`; the other page's own sync doesn't need to. No other folders are
+touched, so their file addresses stay.
+
+A picture a block also uses isn't in the page's `assets[]`. While its key's
+set-aside copy is directly in one of this page's gallery folders, that folder is
+its target rather than the page's: a new download lands there, and a copy
+another page fetched first is moved there. Pictures that weren't replaced go
+where they always did. File-list items and linked files are never redirected,
+and a page-less file is still only downloaded there, never moved.
+
+Accepted leftovers:
+
+- A picture that a locked page's gallery shows, and another page's gallery also
+  wants, stays with the locked page; the report says so. Unlock the locked page, then sync this one.
+- A picture taken out of a gallery, then replaced and used by a block, returns
+  to the gallery.
+- A failed download leaves the gallery's old picture up until a later sync.
+- A run killed between saving a new file and recording it can leave a second
+  copy (older than this work, very small window).
+- Two unlocked pages that share a picture: syncing the one that uses it in a
+  block takes it out of the other's gallery folder, replaced or not (older than
+  this work).
+- A gallery keeps the old picture when its new copy is a page-less file another
+  page fetched first, or when two galleries on one page both hold the old copy
+  (the first gets the new one).
+- Only one site's copy of each gallery block is read.
+- A gallery nested inside another block holds its folder for nobody (its owner
+  is a block, which has no sync row), and is not read on a locked page's own
+  sync.
+- A file with no key that is put in `New files` is downloaded again on each
+  sync.
+- Under `'flat'` nothing is moved, so a file put in `New files` stays there.
+- A Globals image (such as a logo) put in `New files` stays there after the
+  page is unlocked: the Globals step never moves files.
+- A sync stopped in the middle of a move is not repaired.
+- A run already under way when the plugin is updated has no `heldEntryIds`, and
+  the list isn't worked out again for it.
+
+**A locked page's galleries.** A locked page never changes, and a folder-mode
+gallery shows every file directly in its folder, so nothing enters, leaves or
+moves inside one. When the page is unlocked and synced it catches up by the
+normal path.
+
+*Which pages count.* A page whose sync row says locked. **A page with no sync
+row does not**, although everywhere else a missing row means locked: a page made
+by hand, or a duplicate of a synced page (Craft copies the block and its folder,
+not the row), would otherwise freeze the synced page's own gallery for good.
+
+The exception is a page with no row that the export **matches**: the run skips
+it as locked and never writes a row. `ImportService::unsyncedMatchedEntryIds()`
+resolves those before the first page is filed (`StageRunJob`, kept in
+`run.state.heldEntryIds` for the page batches, the Globals step and the Unsorted
+pass; the console import does it before its loop), so the order of the pages
+makes no difference. Not under `--force`, and unlocking a page on the Sync
+screen gives it a row. It costs two queries, then `findExistingEntry()` (one or
+two queries) per page not mapped to a live entry.
+
+**The sidebar Sync knows one page**, so there a matched page with no row does
+not hold its folder.
+
+A draft's or revision's copy of a gallery block, and a deleted owner's, don't
+count. Nor does the page being imported, or any page this run has already synced
+(the lock step locks them only at the end, before the Unsorted files;
+`SyncRunService::syncedEntryIds()` carries them across jobs, so a resumed run
+answers the same).
+
+*The report names the locked page*: one title, two, or the first "and N others",
+looked up only when there is a line to write, once per page
+batch, console run or Unsorted pass. If the lookup fails
+the line says "a locked page" instead.
+
+- *Its own sync* (`importPageAssetsOnly()`): the folders are the export's gallery
+  folders plus those the entry's gallery blocks show in Craft now. A file that
+  would be added is held, in no count, and the locked row says how many. A file
+  already there is reused as usual, as is one of the same name with no sync row
+  (unless it is older than ContentiQ's). The same line also counts the images
+  picked in the export's galleries (not folder galleries) that Craft doesn't
+  have: a locked page's blocks aren't built, so nothing else would mention them.
+  They aren't downloaded. New hero, card and other block images aren't counted. The page's other files are filed as
+  ever. If the entry's galleries can't be read, none of its images are filed
+  that run.
+- *Any other sync, moving* (`_relocateIfNeeded()`): no file is moved out of, or
+  into, such a folder. The block that wanted it still uses it by id.
+  `moveReplacedFromProtectedFolders()` leaves old copies in a shared folder too.
+- *Any other sync, downloading*: a page's file goes to the page's own folder, or
+  if that is shown too, to a `New files` folder inside the one meant, so the
+  page's fields still get it. The report says so. A page-less file from the
+  Unsorted pass is not downloaded; it is listed with the reason.
+
+The folders are read on the first move or download of a run, page batch or
+Unsorted pass. If they can't be read, nothing is moved, page images go to the
+folders above and Unsorted files are held; documents are downloaded as usual.
+A move that fails is in the page's warnings.
+
+**Page-less keys** (second segment starts with `_`, e.g. `12/_library/x.jpg`)
+are never relocated by the page pass, even under `'sitemap'`. Only the Unsorted
+pass places them, so the two can't move a file back and forth.
+
+**The Unsorted pass** (`ImageImportService::importUnfiled()`, only when asked):
+
+- Folder: `{assetFolder}/{item folder}`, both strategies. No usable folder name
+  means `{assetFolder}/Unsorted`. Images go to `assetVolume`, everything else to
+  `documentVolume`.
+- Step A (key) only. **No filename adoption**: a same-named asset in that folder
+  may be anyone's.
+- A file already here by key is moved to the folder ContentiQ places it in
+  (never across volumes, never if its key isn't page-less). With the box
+  ticked this happens on `'flat'` sites too, and to a file an editor has moved
+  in Craft. Links on the site still work, because they point at the asset, but
+  the file's own public address changes.
+- A new asset and its key are saved in one transaction, so a killed worker
+  can't leave an unkeyed asset for the retry to duplicate.
+- Size limits are the page files' own (25 MiB, or `maxVideoBytes` for video).
+  Craft's `maxUploadFileSize` is deliberately not applied: its 16 MB default
+  would refuse most videos the page pass takes. Allowed file types apply as
+  Craft checks them on save.
+
+Under `'sitemap'`, a ContentiQ folder with the same name as a top-level page
+shares that page's folder. That is accepted: no file is ever taken for another,
+because the page pass never adopts a file claimed by another key.
 
 ---
 
@@ -517,9 +726,13 @@ Both are pure PHP with no Craft dependency, exercised by
 
 `contentiq_asset_syncs` (created by `m260814_000000_add_asset_syncs_table`)
 is the sole persistence for image-key idempotency: `image_key` (unique
-index) → `element_id`, upserted by `_upsertAssetMap()` after every
+index) → `element_id` (plus the two nullable re-key note columns, added by
+`m261225_000001_add_rekey_note_to_asset_syncs`, and the nullable `source_sha256`,
+added by `m261225_000002_add_source_sha256_to_asset_syncs`), upserted by `_upsertAssetMap()` after every
 resolution path that ends in a resolved id (a Step B reuse or a fresh
 download — never a Step A hit, since that mapping is already correct).
+Every change of `element_id` writes or clears `source_sha256`. A key ending
+`#replaced-{id}` is a set-aside row: it still claims its element.
 Deleting a row here doesn't delete the Craft asset; it just means the next
 sync falls back to the Step B filename lookup for that image.
 

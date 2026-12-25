@@ -342,6 +342,8 @@ check(
 );
 
 $fakeImages = new class {
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function importFromField($value, $dryRun)
     {
         return null;
@@ -1084,6 +1086,8 @@ $galleryImages = new class {
     public ?string $preparedFolderPath = 'contentiq/homepage';
     public $preparedVolume;
 
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function importFromField($item, $dryRun = false, $folderPathOverride = null)
     {
         $this->calls[] = $item;
@@ -1477,6 +1481,8 @@ echo "\nImportService — hero carousel (media_mode)\n";
 // and returns a deterministic id; an item keyed 'bad' resolves to a null id.
 $carouselImages = new class {
     public array $calls = [];
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function importFromField($item, $dryRun = false)
     {
         $this->calls[] = $item['key'] ?? '';
@@ -1626,6 +1632,8 @@ echo "\nImportService — hero video (hero_style 'video', schema 1.5.0, R2: two 
 // returns null for both and only logs). Ids are 700 + call order.
 $videoImages = new class {
     public array $calls = [];
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function importFromField($item, $dryRun = false, $folderPathOverride = null, $maxBytes = null)
     {
         $this->calls[] = [$item['key'] ?? '', $maxBytes];
@@ -2239,6 +2247,8 @@ $previousPlugin = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
 $recordingImages = new class {
     public array $calls = [];
 
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function importFromField($item, $dryRun = false, $folderPathOverride = null)
     {
         $this->calls[] = ['method' => 'importFromField', 'item' => $item, 'folder' => $folderPathOverride];
@@ -2445,6 +2455,8 @@ $missingDocsImages = new class {
         throw new \Exception("Asset volume '{$volumeHandle}' not found. Check the 'documentVolume' key in config/contentiq.php.");
     }
 
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function importFromField($item, $dryRun = false, $folderPathOverride = null)
     {
         $this->importFromFieldCalls[] = $item;
@@ -4375,6 +4387,8 @@ echo "\nMatrixBuilder — Text & Media media_type (image | backgroundImage | vid
 $tmImages = new class {
     public array $calls = [];
     public bool $fail = false;
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function importFromField($value, $dryRun)
     {
         $this->calls[] = $value['key'] ?? $value['url'];
@@ -4505,6 +4519,8 @@ $alRenderer = new \matrixcreate\contentiqimporter\services\NodesRenderer();
 $alImages = new class {
     public array $calls = [];
 
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function importFromField($item, $dryRun = false, $folderPathOverride = null, $maxBytes = null, $keepInPlace = false)
     {
         $this->calls[] = ['method' => 'importFromField', 'key' => $item['key'], 'keepInPlace' => $keepInPlace, 'folder' => $folderPathOverride];
@@ -4572,7 +4588,7 @@ callPrivate($importService, 'importPage', [[]]);
 check('importPage clears a stale asset map on entry', null, $alRenderer->assetIdForKey('stale/key'));
 $alRenderer->setAssetKeys(['stale/key' => 9]);
 try {
-    callPrivate($importService, '_importCollectionChild', [[], 'x', [], true, []]);
+    callPrivate($importService, '_importCollectionChild', [[], 'x', [], true, ['warnings' => [], 'slug' => '', 'title' => '']]);
 } catch (\Throwable $e) {
 }
 check('_importCollectionChild clears a stale asset map on entry', null, $alRenderer->assetIdForKey('stale/key'));
@@ -4742,9 +4758,12 @@ class SharedCtaTestService extends ImportService
 }
 
 $sharedImages = new class {
+    public function claimFailureReport(array $file): bool { return true; }
+    public function forgetFailureReports(): void {}
     public function setAllowPrivateAssetUrls(bool $allow): void {}
     public function setMaxVideoBytes(int $bytes): void {}
     public function prepare(...$arguments): void {}
+    public function moveReplacedFromProtectedFolders(bool $dryRun): array { return []; }
     public function importFromField($value, $dryRun)
     {
         return ['id' => 900, 'filename' => 'boiler.jpg', 'reused' => false, 'warning' => null];
@@ -5325,7 +5344,7 @@ class LookupTestimonialsService extends ImportService
         return null;
     }
 
-    public function importPageAssetsOnly(array $data, bool $dryRun = false): array
+    public function importPageAssetsOnly(array $data, bool $dryRun = false, ?\craft\elements\Entry $entry = null): array
     {
         return ['pageAssets' => [], 'pageFiles' => [], 'folders' => ['created' => 0], 'warnings' => [], 'assetIds' => []];
     }
@@ -5410,6 +5429,10 @@ $runJob = static function (LookupTestimonialsService $svc, array $payload) {
         public $syncRuns;
         public $imports;
         public $nodes;
+        public $images;
+    };
+    $jobPlugin->images   = new class {
+        public function forgetFailureReports(): void {}
     };
     $jobPlugin->nodes    = new \matrixcreate\contentiqimporter\services\NodesRenderer();
     $jobPlugin->syncRuns = $syncRuns;
@@ -5482,6 +5505,3577 @@ check('widget: the skip guard runs after importPage() and BEFORE the sync-row up
     && $wGuard < strpos($widgetSrc, 'runPostPasses(', $wStart));
 
 \matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevTestiPlugin;
+
+// -----------------------------------------------------------------------------
+// Moved and Unsorted files (export schema 1.12.0, plugin 1.48.0).
+// -----------------------------------------------------------------------------
+require_once __DIR__ . '/fixtures/craft-asset-stubs.php';
+require_once __DIR__ . '/../src/helpers/AssetRekey.php';
+require_once __DIR__ . '/../src/helpers/UnsortedFiles.php';
+require_once __DIR__ . '/../src/helpers/UrlSafety.php';
+require_once __DIR__ . '/../src/helpers/SyncQueueConfig.php';
+require_once __DIR__ . '/../src/models/SyncRun.php';
+require_once __DIR__ . '/../src/services/AssetRekeyService.php';
+require_once __DIR__ . '/../src/jobs/UnsortedFilesJob.php';
+require_once __DIR__ . '/../src/jobs/FinaliseRunJob.php';
+
+use matrixcreate\contentiqimporter\helpers\AssetRekey;
+use matrixcreate\contentiqimporter\helpers\UnsortedFiles;
+use matrixcreate\contentiqimporter\jobs\FinaliseRunJob;
+use matrixcreate\contentiqimporter\jobs\UnsortedFilesJob;
+use matrixcreate\contentiqimporter\models\SyncRun;
+use matrixcreate\contentiqimporter\services\AssetRekeyService;
+use matrixcreate\contentiqimporter\services\ImageImportService;
+
+echo "\nRe-key — which stored keys may change\n";
+
+$notBefore = '2026-12-25T10:00:00+00:00';
+$late      = new DateTime('2026-12-25T11:00:00+00:00');
+$early     = new DateTime('2026-12-25T09:59:59+00:00');
+
+check('rekey: a copy from exactly not_before is new enough', true, AssetRekey::isNewEnough($notBefore, new DateTime($notBefore)));
+check('rekey: a copy one second older is not', false, AssetRekey::isNewEnough($notBefore, $early));
+check('rekey: zones are compared as moments (10:30 +01:00 is 09:30 UTC)', false, AssetRekey::isNewEnough($notBefore, new DateTime('2026-12-25T10:30:00+01:00')));
+check('rekey: a copy with no date is refused', false, AssetRekey::isNewEnough($notBefore, null));
+check('rekey: a pair with no not_before is refused', false, AssetRekey::isNewEnough(null, $late));
+check('rekey: a not_before with no zone is refused', false, AssetRekey::isNewEnough('2026-12-25T10:00:00', $late));
+check('rekey: a not_before that is not a date is refused', false, AssetRekey::isNewEnough('yesterday', $late));
+check('rekey: an answer with no moved list is unusable', null, AssetRekey::pairs(['schema_version' => '1.12.0']));
+
+// Fake table: key => [row, date]. Returns [counts, final keys by row id].
+$rekey = function (array $keys, array $pairs, array $dates = [], array $owners = [], bool $dryRun = false, ?int $throwOn = null): array {
+    $rows = [];
+
+    foreach ($keys as $i => $key) {
+        $rows[$i + 1] = ['id' => $i + 1, 'element_id' => 100 + $i + 1, 'image_key' => $key];
+    }
+
+    $counts = AssetRekey::apply(
+        $pairs,
+        function (string $key) use (&$rows): ?array {
+            foreach ($rows as $row) {
+                // Case-insensitive, as MySQL's default collation is.
+                if (strcasecmp($row['image_key'], $key) === 0) {
+                    return $row;
+                }
+            }
+
+            return null;
+        },
+        fn (array $row): bool => $owners[$row['id']] ?? true,
+        fn (int $elementId) => array_key_exists($elementId, $dates) ? $dates[$elementId] : new DateTime('2026-12-25T11:00:00+00:00'),
+        function (int $rowId, string $to) use (&$rows, $throwOn): void {
+            if ($rowId === $throwOn) {
+                throw new RuntimeException('duplicate key');
+            }
+
+            $rows[$rowId]['image_key'] = $to;
+        },
+        $dryRun,
+    );
+
+    return [$counts, array_column($rows, 'image_key')];
+};
+$pair = fn (string $from, string $to) => ['from' => $from, 'to' => $to, 'not_before' => '2026-12-25T10:00:00+00:00'];
+
+check('rekey: a stored from is renamed to to', [['rekeyed' => 1, 'failed' => 0], ['1/2/a.jpg']], $rekey(['1/1/a.jpg'], [$pair('1/1/a.jpg', '1/2/a.jpg')]));
+check('rekey: to already stored leaves both', ['1/1/a.jpg', '1/2/a.jpg'], $rekey(['1/1/a.jpg', '1/2/a.jpg'], [$pair('1/1/a.jpg', '1/2/a.jpg')])[1]);
+check('rekey: an older copy keeps its key', ['1/1/a.jpg'], $rekey(['1/1/a.jpg'], [$pair('1/1/a.jpg', '1/2/a.jpg')], [101 => $early])[1]);
+check('rekey: a copy with no element or date keeps its key', ['1/1/a.jpg'], $rekey(['1/1/a.jpg'], [$pair('1/1/a.jpg', '1/2/a.jpg')], [101 => null])[1]);
+check('rekey: a row that does not own its element is left', ['1/1/a.jpg'], $rekey(['1/1/a.jpg'], [$pair('1/1/a.jpg', '1/2/a.jpg')], [], [1 => false])[1]);
+check('rekey: a key differing only in case is another file', ['1/1/A.jpg'], $rekey(['1/1/A.jpg'], [$pair('1/1/a.jpg', '1/2/a.jpg')])[1]);
+check('rekey: two old keys for one file: the second sees to stored', ['1/3/a.jpg', '1/2/a.jpg'], $rekey(['1/1/a.jpg', '1/2/a.jpg'], [$pair('1/1/a.jpg', '1/3/a.jpg'), $pair('1/2/a.jpg', '1/3/a.jpg')])[1]);
+check('rekey: a dry run writes nothing', ['1/1/a.jpg'], $rekey(['1/1/a.jpg'], [$pair('1/1/a.jpg', '1/2/a.jpg')], [], [], true)[1]);
+check('rekey: one failed write is counted and the rest carry on', [['rekeyed' => 1, 'failed' => 1], ['1/1/a.jpg', '1/9/b.jpg']], $rekey(['1/1/a.jpg', '1/1/b.jpg'], [$pair('1/1/a.jpg', '1/9/a.jpg'), $pair('1/1/b.jpg', '1/9/b.jpg')], [], [], false, 1));
+check('rekey: a to longer than the column is skipped', ['1/1/a.jpg'], $rekey(['1/1/a.jpg'], [$pair('1/1/a.jpg', '1/2/' . str_repeat('x', 260))])[1]);
+
+echo "\nRe-key — AssetRekeyService\n";
+
+$prevPlugin = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
+$prevApp    = \Craft::$app;
+
+$assetDb = new class {
+    public bool $noNoteColumns = false;
+
+    public function columnExists(string $table, string $column): bool
+    {
+        return !$this->noNoteColumns;
+    }
+
+    public function createCommand(): object
+    {
+        return new class($this) {
+            private array $_update = [];
+
+            public function __construct(private object $db)
+            {
+            }
+
+            public function update(string $table, array $values, array $where): static
+            {
+                $this->_update = [$table, $values, $where];
+
+                return $this;
+            }
+
+            public function execute(): int
+            {
+                [$table, $values, $where] = $this->_update;
+
+                if ($this->db->noNoteColumns && array_key_exists('rekeyed_key', $values)) {
+                    throw new RuntimeException('Unknown column rekeyed_key');
+                }
+
+                $column = array_key_first($where);
+
+                foreach (\craft\db\Query::$tables[$table] as &$row) {
+                    if ($row[$column] == $where[$column]) {
+                        $row = array_merge($row, $values);
+                    }
+                }
+
+                return 1;
+            }
+        };
+    }
+};
+\Craft::$app = new class($assetDb) {
+    public function __construct(private object $db)
+    {
+    }
+
+    public function getDb(): object
+    {
+        return $this->db;
+    }
+};
+
+$rekeyApi = new class {
+    public array $response = [];
+    /** @var array<int, array> answers given before $response, in order */
+    public array $first = [];
+    public int $calls = 0;
+
+    public function fetchMovedAssets(): array
+    {
+        $this->calls++;
+
+        return array_shift($this->first) ?? $this->response;
+    }
+};
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = (object)['api' => $rekeyApi];
+$rekeyService = new AssetRekeyService();
+$waits = [];
+$rekeyService->wait = function (int $seconds) use (&$waits): void {
+    $waits[] = $seconds;
+};
+$answer       = fn (bool $success, int $status, $data = null, bool $configured = true) => ['configured' => $configured, 'success' => $success, 'status' => $status, 'data' => $data, 'error' => null, 'retryAfter' => null];
+
+$rekeyApi->response = $answer(false, 404);
+check('rekey service: an older ContentiQ (404) is silent', null, $rekeyService->run());
+$rekeyApi->response = $answer(false, 0, null, false);
+check('rekey service: an unconfigured API is silent', null, $rekeyService->run());
+$rekeyApi->response = $answer(false, 500);
+check('rekey service: any other failure is one warning', AssetRekeyService::WARNING, $rekeyService->run());
+$rekeyApi->response = $answer(false, 429);
+check('rekey service: too many requests is a warning too', AssetRekeyService::WARNING, $rekeyService->run());
+$rekeyApi->response = $answer(true, 200, ['nope' => true]);
+check('rekey service: a malformed answer is a warning', AssetRekeyService::WARNING, $rekeyService->run());
+// One retry for a failure that may pass: [first answer, second] → [result, calls, waits].
+$retry = function (array $first, array $second) use ($rekeyApi, $rekeyService, &$waits): array {
+    $rekeyApi->first    = [$first];
+    $rekeyApi->response = $second;
+    $rekeyApi->calls    = 0;
+    $waits              = [];
+
+    return [$rekeyService->run(), $rekeyApi->calls, $waits];
+};
+$good = $answer(true, 200, ['moved' => []]);
+check('rekey service: a 429 waits Retry-After, at most 10s, and asks again', [null, 2, [10]], $retry(['retryAfter' => 45] + $answer(false, 429), $good));
+check('rekey service: a shorter Retry-After is kept', [null, 2, [3]], $retry(['retryAfter' => 3] + $answer(false, 429), $good));
+check('rekey service: a timeout or connection error waits 2s and asks again', [null, 2, [2]], $retry($answer(false, 0), $good));
+check('rekey service: a 5xx asks again', [null, 2, [2]], $retry($answer(false, 503), $good));
+check('rekey service: two failures give the one warning, after one retry only', [AssetRekeyService::WARNING, 2, [2]], $retry($answer(false, 500), $answer(false, 500)));
+check('rekey service: a 401 is not retried', [AssetRekeyService::WARNING, 1, []], $retry($answer(false, 401), $good));
+check('rekey service: a 404 is not retried', [null, 1, []], $retry($answer(false, 404), $good));
+check('rekey warning: the words', 'Couldn’t check ContentiQ for moved or renamed files. Any that moved may have been imported again as a second copy.', AssetRekeyService::WARNING);
+$rekeyApi->first = [];
+$rekeyApi->calls = 0;
+check('rekey service: a dry run neither asks nor writes', [null, 0], [$rekeyService->run(true), $rekeyApi->calls]);
+
+\craft\db\Query::$tables['{{%contentiq_asset_syncs}}'] = [
+    ['id' => 1, 'element_id' => 901, 'image_key' => '1/1/new.jpg'],
+    ['id' => 2, 'element_id' => 902, 'image_key' => '1/1/old.jpg'],
+    ['id' => 3, 'element_id' => 903, 'image_key' => '1/1/shared.jpg'],
+    ['id' => 4, 'element_id' => 903, 'image_key' => '1/1/sharer.jpg'],
+    ['id' => 5, 'element_id' => 999, 'image_key' => '1/1/gone.jpg'],
+];
+\craft\elements\Asset::$store = [];
+\craft\elements\Asset::make(901, 'new.jpg', 5, '2026-12-25T11:00:00+00:00');
+\craft\elements\Asset::make(902, 'old.jpg', 5, '2026-12-25T09:00:00+00:00');
+\craft\elements\Asset::make(903, 'shared.jpg', 5, '2026-12-25T11:00:00+00:00');
+$rekeyApi->response = $answer(true, 200, ['moved' => [
+    $pair('1/1/new.jpg', '1/2/new.jpg'),
+    $pair('1/1/old.jpg', '1/2/old.jpg'),
+    $pair('1/1/sharer.jpg', '1/2/sharer.jpg'),
+    $pair('1/1/gone.jpg', '1/2/gone.jpg'),
+]]);
+check('rekey service: success is silent', null, $rekeyService->run());
+check(
+    'rekey service: only the new enough, owned, live copy is renamed (by the ELEMENT date)',
+    ['1/2/new.jpg', '1/1/old.jpg', '1/1/shared.jpg', '1/1/sharer.jpg', '1/1/gone.jpg'],
+    array_column(\craft\db\Query::$tables['{{%contentiq_asset_syncs}}'], 'image_key'),
+);
+
+// ---- A second move (the re-key note) -----------------------------------------
+$syncs = '{{%contentiq_asset_syncs}}';
+$move  = function (string $from, string $to, string $notBefore) use ($rekeyApi, $rekeyService, $answer): ?string {
+    $rekeyApi->response = $answer(true, 200, ['moved' => [['from' => $from, 'to' => $to, 'not_before' => $notBefore]]]);
+
+    return $rekeyService->run();
+};
+$copy = function (array $extra = []) use ($syncs): void {
+    \craft\db\Query::$tables[$syncs] = [$extra + ['id' => 1, 'element_id' => 950, 'image_key' => '1/1/a.jpg']];
+    \craft\elements\Asset::$store = [];
+    \craft\elements\Asset::make(950, 'a.jpg', 5, '2026-12-25T09:00:00+00:00');
+};
+$row   = fn () => \craft\db\Query::$tables[$syncs][0];
+$key   = fn () => $row()['image_key'];
+$early = '2026-12-25T08:00:00+00:00';
+$later = '2026-12-25T10:00:00+00:00';
+
+$copy();
+$move('1/1/a.jpg', '1/2/a.jpg', $early);
+check('second move: the first re-key writes the note with the key', ['1/2/a.jpg', '1/2/a.jpg', 950], [$key(), $row()['rekeyed_key'] ?? null, $row()['rekeyed_element_id'] ?? null]);
+$move('1/2/a.jpg', '1/3/a.jpg', $later);
+check('second move: move, sync, move, sync — still the one copy, re-keyed', [1, '1/3/a.jpg'], [count(\craft\db\Query::$tables[$syncs]), $key()]);
+$move('1/3/a.jpg', '1/1/a.jpg', $later);
+$move('1/1/a.jpg', '1/4/a.jpg', $later);
+check('second move: A to B to A to C with a sync between each keeps the copy', [1, '1/4/a.jpg'], [count(\craft\db\Query::$tables[$syncs]), $key()]);
+
+$copy();
+$move('1/1/a.jpg', '1/2/a.jpg', $later);
+check('second move: with no note an older copy keeps its key', '1/1/a.jpg', $key());
+$copy(['rekeyed_key' => '1/1/a.jpg', 'rekeyed_element_id' => 949]);
+$move('1/1/a.jpg', '1/2/a.jpg', $later);
+check('second move: a note for another element does not count', '1/1/a.jpg', $key());
+$copy(['rekeyed_key' => '1/0/a.jpg', 'rekeyed_element_id' => 950]);
+$move('1/1/a.jpg', '1/2/a.jpg', $later);
+check('second move: a note for another key does not count', '1/1/a.jpg', $key());
+
+$noted = ['rekeyed_key' => '1/1/a.jpg', 'rekeyed_element_id' => 950];
+$copy($noted);
+\craft\elements\Asset::$store = [];
+$move('1/1/a.jpg', '1/2/a.jpg', $later);
+check('second move: a note does not revive a missing element', '1/1/a.jpg', $key());
+$copy($noted);
+\craft\db\Query::$tables[$syncs][] = ['id' => 0, 'element_id' => 950, 'image_key' => '1/1/older.jpg'];
+$move('1/1/a.jpg', '1/2/a.jpg', $later);
+check('second move: a note does not make a row the owner', '1/1/a.jpg', $key());
+$copy($noted);
+\craft\db\Query::$tables[$syncs][] = ['id' => 2, 'element_id' => 951, 'image_key' => '1/2/a.jpg'];
+$move('1/1/a.jpg', '1/2/a.jpg', $later);
+check('second move: a note does not take a key already stored', '1/1/a.jpg', $key());
+
+$copy();
+$assetDb->noNoteColumns = true;
+\craft\db\Query::$missingColumns = ['rekeyed_key', 'rekeyed_element_id'];
+$warning = $move('1/1/a.jpg', '1/2/a.jpg', $early);
+check('note not writable (no columns yet): the key is still written, no warning', ['1/2/a.jpg', null, false], [$key(), $warning, array_key_exists('rekeyed_key', $row())]);
+$move('1/2/a.jpg', '1/3/a.jpg', $later);
+check('note not readable: the date rule, no warning', '1/2/a.jpg', $key());
+$assetDb->noNoteColumns = false;
+\craft\db\Query::$missingColumns = [];
+
+$chainRows = ['1/1/a.jpg', '1/2/b.jpg'];
+check('chain: a key some pair arrives at is not moved on', ['1/1/a.jpg', '1/3/b.jpg'], $rekey($chainRows, [$pair('1/1/b.jpg', '1/1/a.jpg'), $pair('1/1/a.jpg', '1/9/a.jpg'), $pair('1/2/b.jpg', '1/3/b.jpg')])[1]);
+
+// The other writer of the row: a change of element drops the note.
+$upsert = new ReflectionMethod(\matrixcreate\contentiqimporter\services\ImageImportService::class, '_upsertAssetMap');
+$upsert->setAccessible(true);
+$copy($noted);
+$upsert->invoke(new \matrixcreate\contentiqimporter\services\ImageImportService(), '1/1/a.jpg', 960);
+check('upsert: a new element clears the note', [960, null, null], [$row()['element_id'], $row()['rekeyed_key'], $row()['rekeyed_element_id']]);
+$copy();
+$assetDb->noNoteColumns = true;
+$upsert->invoke(new \matrixcreate\contentiqimporter\services\ImageImportService(), '1/1/a.jpg', 960);
+check('upsert: with no note columns yet it names none', [960, false], [$row()['element_id'], array_key_exists('rekeyed_key', $row())]);
+$assetDb->noNoteColumns = false;
+
+// Migration, Install and schemaVersion.
+if (!class_exists('craft\db\Migration', false)) {
+    eval('namespace craft\db; class Migration {
+        public object $db; public array $added = [];
+        public function string(int $length) { return new class { public function null() { return $this; } public function after($c) { return $this; } }; }
+        public function integer() { return $this->string(0); }
+        public function addColumn($table, $column, $type) { $this->added[] = $column; $this->db->columns[] = $column; }
+    }');
+}
+require_once __DIR__ . '/../src/migrations/m261225_000001_add_rekey_note_to_asset_syncs.php';
+$migration = new \matrixcreate\contentiqimporter\migrations\m261225_000001_add_rekey_note_to_asset_syncs();
+$migration->db = new class {
+    public array $columns = [];
+    public function columnExists($table, $column): bool { return in_array($column, $this->columns, true); }
+};
+$migration->safeUp();
+$migration->safeUp();
+check('migration: adds the two note columns, once', ['rekeyed_key', 'rekeyed_element_id'], $migration->added);
+$installSrc = file_get_contents(__DIR__ . '/../src/migrations/Install.php');
+check('migration: a fresh install has them too', true, str_contains($installSrc, "'rekeyed_key'        => \$this->string(255)->null()") && str_contains($installSrc, "'rekeyed_element_id' => \$this->integer()->null()"));
+check('migration: schemaVersion is raised so craft up runs it', true, str_contains(file_get_contents(__DIR__ . '/../src/ContentIQImporter.php'), "\$schemaVersion = '1.8.0'"));
+
+$stageSrc = file_get_contents(__DIR__ . '/../src/jobs/StageRunJob.php');
+$olderAt  = strpos($stageSrc, '$older !== null');
+$rekeyAt  = strpos($stageSrc, 'assetRekey->run(');
+check('rekey: StageRunJob runs it after the older-run check, before planning pages and globals', true, $olderAt < $rekeyAt && $rekeyAt < strpos($stageSrc, 'planner->plan('));
+check('rekey: ...in a try of its own', true, (bool)preg_match('/try \{\s*\$rekeyWarning = \$plugin->assetRekey->run\([^\n]*\n\s*\} catch \(Throwable/', $stageSrc));
+check('rekey: the deprecated console import runs it too', true, str_contains(file_get_contents(__DIR__ . '/../src/console/controllers/ImportController.php'), 'assetRekey->run($this->dryRun)'));
+$cpSrc = file_get_contents(__DIR__ . '/../src/controllers/CpController.php');
+check('rekey: the widget sync runs it before importPage()', true, ($a = strpos($cpSrc, 'assetRekey->run(interactive: true)')) !== false && $a < strpos($cpSrc, 'imports->importPage($data, dryRun: false)'));
+
+echo "\nUnsorted files — decisions\n";
+
+$plain = fn (string $s) => trim($s);
+check('unsorted: a page-less key', [true, true, false, false], array_map([UnsortedFiles::class, 'isPageLessKey'], ['12/_library/team.jpg', '12/_orphaned/a.jpg', '12/340/team.jpg', 'team.jpg']));
+check('unsorted: the folder sits inside assetFolder', 'contentiq/Logos', UnsortedFiles::folderPath('contentiq', 'Logos', $plain));
+check('unsorted: no folder goes to Unsorted, never the base folder', ['contentiq/Unsorted', 'contentiq/Unsorted', 'contentiq/Unsorted', 'Unsorted'], [
+    UnsortedFiles::folderPath('contentiq', null, $plain),
+    UnsortedFiles::folderPath('contentiq', '..', $plain),
+    UnsortedFiles::folderPath('contentiq', 'x', fn (string $s) => $s === 'x' ? '' : $s),
+    UnsortedFiles::folderPath('', '', $plain),
+]);
+check('unsorted: a page of the list is read in id order, done ids left out', [[7, 9], 9], (function () {
+    $page = UnsortedFiles::readPage(['assets' => [['id' => 9], ['id' => 3], ['id' => 7]], 'next' => 9], 5);
+
+    return [array_column($page['items'], 'id'), $page['next']];
+})());
+check('unsorted: an item with no id makes the page unusable', null, UnsortedFiles::readPage(['assets' => [['key' => 'k']], 'next' => null], 0));
+check('unsorted: the report line', [
+    'Unsorted files: 12 imported, 3 already here, 1 failed',
+    'Unsorted files: 12 imported',
+    'Unsorted files: 3 already here, 1 failed',
+    'Unsorted files: none to import',
+], [
+    UnsortedFiles::reportLine(12, 3, 1), UnsortedFiles::reportLine(12, 0, 0),
+    UnsortedFiles::reportLine(0, 3, 1), UnsortedFiles::reportLine(0, 0, 0),
+]);
+check('unsorted: nothing to report when not asked, or not finished', [null, null], [UnsortedFiles::report(null), UnsortedFiles::report(UnsortedFiles::start())]);
+check('unsorted: a list that never arrived does not claim there was nothing', [null, 'No list.'], (function () {
+    $report = UnsortedFiles::report(['warning' => 'No list.', 'done' => true] + UnsortedFiles::start());
+
+    return [$report['line'], $report['warning']];
+})());
+
+$item  = fn (int $id) => ['id' => $id, 'filename' => "f{$id}.jpg", 'key' => "1/_library/f{$id}.jpg", 'url' => 'x'];
+$saved = [];
+$run   = UnsortedFiles::runItems(
+    UnsortedFiles::start(),
+    [$item(1), $item(2), $item(3), $item(4)],
+    function (array $i): array {
+        return match ($i['id']) {
+            1 => ['outcome' => 'imported'],
+            2 => ['outcome' => 'here'],
+            3 => ['outcome' => 'failed', 'reason' => 'Too big.'],
+            4 => throw new RuntimeException('Boom.'),
+        };
+    },
+    function (array $p) use (&$saved): void {
+        $saved[] = [$p['after'], $p['current']];
+    },
+    fn () => false,
+);
+check('unsorted: counts, names and reasons', [1, 1, 2, ['f3.jpg: Too big.', 'f4.jpg: Boom.'], true], [$run['progress']['imported'], $run['progress']['here'], $run['progress']['failed'], $run['progress']['failures'], $run['complete']]);
+check('unsorted: progress is saved before and after each file', [[0, 1], [1, null], [1, 2], [2, null], [2, 3], [3, null], [3, 4], [4, null]], $saved);
+
+$imported = [];
+$import   = function (array $i) use (&$imported): array {
+    $imported[] = $i['id'];
+
+    return ['outcome' => 'imported'];
+};
+$none = function (array $p): void {
+};
+$half = UnsortedFiles::runItems(UnsortedFiles::start(), [$item(1), $item(2)], $import, $none, fn () => true);
+check('unsorted: out of time stops after the file in hand', [1, false, [1]], [$half['progress']['after'], $half['complete'], $imported]);
+$rest = UnsortedFiles::runItems($half['progress'], UnsortedFiles::readPage(['assets' => [$item(1), $item(2)], 'next' => null], $half['progress']['after'])['items'], $import, $none, fn () => true);
+check('unsorted: the next execution carries on with no repeat', [[1, 2], 2, true], [$imported, $rest['progress']['imported'], $rest['complete']]);
+
+$died     = ['current' => 5] + UnsortedFiles::start();
+$imported = [];
+$again    = UnsortedFiles::runItems($died, [$item(5)], $import, $none, fn () => false);
+check('unsorted: a file the worker died on is tried once more', [[5], 0], [$imported, $again['progress']['failed']]);
+$imported = [];
+$passed   = UnsortedFiles::runItems(['crashes' => 1] + $died, [$item(5), $item(6)], $import, $none, fn () => false);
+check('unsorted: ...and passed over the second time, by name', [[6], ['f5.jpg: The import stopped on this file twice.'], 6], [$imported, $passed['progress']['failures'], $passed['progress']['after']]);
+
+$many = UnsortedFiles::runItems(UnsortedFiles::start(), array_map($item, range(1, 60)), fn () => ['outcome' => 'failed', 'reason' => str_repeat('r', 900)], $none, fn () => false);
+$manyReport = UnsortedFiles::report(['done' => true] + $many['progress']);
+check('unsorted: failures past the cap are counted and said so, and run.state stays small', [60, 51, '10 more failed. The Craft log names them.', true], [$many['progress']['failed'], count($manyReport['failures']), $manyReport['failures'][50], strlen(json_encode($many['progress'])) < 30000]);
+
+echo "\nUnsorted files — ImageImportService\n";
+
+$images = new ImageImportService();
+$setPrivate = function (object $object, array $values): void {
+    foreach ($values as $name => $value) {
+        (new ReflectionProperty($object, $name))->setValue($object, $value);
+    }
+};
+$pageFolder     = new \craft\models\VolumeFolder(10);
+$unsortedFolder = new \craft\models\VolumeFolder(20);
+
+$moves = [];
+$assetsService = new class($moves) {
+    public array $moves = [];
+    public bool $succeeds = true;
+
+    public function __construct(array $moves)
+    {
+    }
+
+    public function moveAsset($asset, $folder): bool
+    {
+        if (!$this->succeeds) {
+            return false;
+        }
+
+        $this->moves[]   = [$asset->id, $folder->id];
+        $asset->folderId = $folder->id;
+
+        return true;
+    }
+};
+$assetsService->moves = [];
+$craftApp = new class($assetsService) {
+    public function __construct(private object $assets)
+    {
+    }
+
+    public function getAssets(): object
+    {
+        return $this->assets;
+    }
+};
+\Craft::$app = $craftApp;
+$assetsService->succeeds = true;
+
+$useFolder = function (\craft\models\VolumeFolder $folder, bool $relocate) use ($images, $setPrivate): void {
+    // No page is locked here, so there is no gallery to leave alone.
+    $setPrivate($images, ['_volume' => new \craft\models\Volume(1), '_folder' => $folder, '_relocate' => $relocate, '_legacyFolderPath' => null, '_lockedGalleries' => []]);
+};
+$file = fn (string $key) => ['key' => $key, 'url' => 'http://127.0.0.1/' . basename($key), 'filename' => basename($key)];
+$assetRows = fn (array $rows) => \craft\db\Query::$tables['{{%contentiq_asset_syncs}}'] = $rows;
+
+\craft\elements\Asset::$store = [];
+$assetRows([['id' => 1, 'element_id' => 901, 'image_key' => '1/_library/team.jpg'], ['id' => 2, 'element_id' => 902, 'image_key' => '1/340/hero.jpg']]);
+\craft\elements\Asset::make(901, 'team.jpg', 10);
+\craft\elements\Asset::make(902, 'hero.jpg', 30);
+
+// The page pass, sitemap strategy.
+$useFolder($pageFolder, true);
+$images->importFromField($file('1/_library/team.jpg'));
+check('no thrash: the page pass leaves a page-less file where it is', [], $assetsService->moves);
+$images->importFromField($file('1/340/hero.jpg'));
+check('no thrash: a page file still moves to its page folder', [[902, 10]], $assetsService->moves);
+
+// First sync with Unsorted on, then a second identical sync.
+$assetsService->moves = [];
+$useFolder($unsortedFolder, false);
+$first = $images->importUnfiled($file('1/_library/team.jpg'), true);
+check('unsorted: a file already here by key is moved to where ContentiQ places it, not downloaded', [[[901, 20]], true, true], [$assetsService->moves, $first['reused'], $first['relocated']]);
+$assetsService->moves = [];
+$useFolder($pageFolder, true);
+$images->importFromField($file('1/_library/team.jpg'));
+$useFolder($unsortedFolder, false);
+$images->importUnfiled($file('1/_library/team.jpg'), true);
+check('no thrash: the second identical sync moves nothing', [], $assetsService->moves);
+
+\craft\elements\Asset::$store[901]->folderId = 10;
+\craft\elements\Asset::$store[901]->volumeId = 7;
+$images->importUnfiled($file('1/_library/team.jpg'), true);
+check('unsorted: a file in another volume is never moved across', [], $assetsService->moves);
+\craft\elements\Asset::$store[901]->volumeId = 1;
+$assetsService->succeeds = false;
+$stuck = $images->importUnfiled($file('1/_library/team.jpg'), true);
+check('unsorted: a refused move is said, and the file still counts as here', [true, '“team-jpg” couldn’t be moved to its folder.'], [$stuck['reused'], $stuck['warning']]);
+$assetsService->succeeds = true;
+$assetRows([['id' => 3, 'element_id' => 902, 'image_key' => '1/340/hero.jpg']]);
+\craft\elements\Asset::$store[902]->folderId = 10;
+$images->importUnfiled($file('1/340/hero.jpg'), true);
+check('unsorted: a key that is not page-less is never moved by this pass', [], $assetsService->moves);
+
+// Adoption by filename: a same-named asset nothing claims, in the target folder.
+$assetRows([]);
+\craft\elements\Asset::$store = [];
+// The stub sanitiser turns "logo.png" into "logo-png".
+\craft\elements\Asset::make(950, 'logo-png', 20);
+$useFolder($unsortedFolder, false);
+$adopted = $images->importFromField($file('1/_library/logo.png'), true);
+check('control: the page path would adopt the same-named asset', 950, $adopted['id']);
+$none950 = $images->importUnfiled($file('1/_library/logo.png'), true);
+check('unsorted: never adopts a same-named asset; it goes to download (refused here)', [null, []], [$none950, \craft\db\Query::$tables['{{%contentiq_asset_syncs}}']]);
+check('unsorted: a refused download says why', 'Its download address isn’t allowed.', $images->getLastError());
+
+$unfiledSrc = substr($imageImportServiceSource = file_get_contents(__DIR__ . '/../src/services/ImageImportService.php'), strpos($imageImportServiceSource, 'public function importUnfiled('), 400);
+check('unsorted: the page files\' size limits and no other (no override, no Craft upload limit)', [true, false], [
+    str_contains($unfiledSrc, '$this->_importAsset($item, false, $isImage, unfiled: true);'),
+    str_contains($imageImportServiceSource . file_get_contents(__DIR__ . '/../src/services/ImportService.php'), '->maxUploadFileSize'),
+]);
+
+echo "\nUnsorted files — ImportService::importUnsortedFile()\n";
+
+$fakeImages = new class {
+    public array $calls = [];
+    public ?array $result = ['id' => 1, 'reused' => false, 'warning' => null];
+
+    public function setAllowPrivateAssetUrls($v): void {}
+    public function setMaxVideoBytes($v): void {}
+    public function prepare($volume, $path): void { $this->calls[] = ['images', $volume, $path]; }
+    public function prepareDocuments($volume, $path): void { $this->calls[] = ['documents', $volume, $path]; }
+    public function importUnfiled($item, $isImage): ?array { $this->calls[] = ['import', $isImage]; return $this->result; }
+    public function getLastError(): ?string { return '“exe” is not an allowed file extension.'; }
+};
+\Craft::$app = new class {
+    public function getConfig(): object
+    {
+        return new class {
+            public function getConfigFromFile(string $name): array { return []; }
+                    };
+    }
+};
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = (object)['images' => $fakeImages];
+$imports = new \matrixcreate\contentiqimporter\services\ImportService();
+
+$outcome = $imports->importUnsortedFile(['key' => '1/_library/a.jpg', 'url' => 'u', 'mime' => 'image/jpeg', 'folder' => 'Logos']);
+check('unsorted: flat strategy (the default) still files under assetFolder/{folder}, ', ['imported', [['images', 'images', 'contentiq/logos'], ['import', true]]], [$outcome['outcome'], $fakeImages->calls]);
+$fakeImages->calls = [];
+$fakeImages->result = null;
+$outcome = $imports->importUnsortedFile(['key' => '1/_library/a.exe', 'url' => 'u', 'mime' => 'application/x-msdownload', 'folder' => 'Unsorted']);
+check('unsorted: a non-image goes to the documents volume; a refused one carries Craft\'s reason', [['documents', 'documents', 'contentiq/unsorted'], 'failed', '“exe” is not an allowed file extension.'], [$fakeImages->calls[0], $outcome['outcome'], $outcome['reason']]);
+check('unsorted: an item with no key is refused (it would be copied every time)', 'failed', $imports->importUnsortedFile(['url' => 'u'])['outcome']);
+
+echo "\nUnsorted files — the queue jobs\n";
+
+$jobRuns = new class extends \matrixcreate\contentiqimporter\services\SyncRunService {
+    public string $step = 'unsorted';
+    public array $options = ['unsorted' => true];
+    public array $state = [];
+    public array $log = [];
+    public ?array $finished = null;
+
+    public function loadRun(int $id): SyncRun
+    {
+        return new SyncRun($id, 'api', 'finalising', $this->step, 'pending', $this->options, $this->state, null, null, null, null, 0, 0, null, null);
+    }
+    public function getState(int $id): array { return $this->state; }
+    public function setState(int $id, array $state): void { $this->state = $state; }
+    public function touch(int $id): void { $this->log[] = 'touch'; }
+    public function advance(int $id, string $phase, ?string $step = null): void { $this->step = (string)$step; }
+    public function setQueueJobId(int $id, ?int $jobId): void {}
+    public function fail(int $id, string $error): void { $this->log[] = 'FAIL ' . $error; }
+    public function pagesToLock(int $id): array { return []; }
+    public function setImageCount(int $id, int $count): void {}
+    public function finish(int $id, string $status, array $result): void { $this->finished = [$status, $result]; }
+};
+$jobApi = new class {
+    public array $pages = [];
+    public array $asked = [];
+
+    public function fetchUnfiledAssets(int $after): array
+    {
+        $this->asked[] = $after;
+        $next = array_shift($this->pages);
+
+        if ($next instanceof Throwable) {
+            throw $next;
+        }
+
+        return $next + ['configured' => true, 'success' => false, 'status' => 0, 'data' => null, 'error' => null, 'retryAfter' => null];
+    }
+};
+$jobImports = new class {
+    public array $ids = [];
+
+    public function importUnsortedFile(array $item): array
+    {
+        $this->ids[] = $item['id'];
+
+        return ['outcome' => 'imported', 'reason' => null, 'warning' => null];
+    }
+};
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = (object)[
+    'syncRuns' => $jobRuns,
+    'api'      => $jobApi,
+    'imports'  => $jobImports,
+    'images'   => new class {
+        public function forgetLockedGalleries(): void {}
+    },
+    'locks'    => new class {
+        public function relockGlobals($m = null): void {}
+    },
+];
+\Craft::$app = new class {
+    public object $config;
+    public function __construct()
+    {
+        $this->config = new class {
+            public function getConfigFromFile(string $name): array { return []; }
+        };
+    }
+    public function getMutex(): object
+    {
+        return new class {
+            public function acquire($name, $timeout = 0): bool { return true; }
+            public function release($name): void {}
+        };
+    }
+};
+$queue = new stdClass();
+$execute = function (object $job) use ($queue): void {
+    $job->execute($queue);
+};
+$resetJob = function (array $pages) use ($jobRuns, $jobApi, $jobImports): void {
+    $jobRuns->step = 'unsorted';
+    $jobRuns->state = [];
+    $jobRuns->log = [];
+    $jobApi->pages = $pages;
+    $jobApi->asked = [];
+    $jobImports->ids = [];
+    \craft\helpers\Queue::$pushed = [];
+};
+$ok = fn (array $assets, ?int $next) => ['success' => true, 'status' => 200, 'data' => ['assets' => $assets, 'next' => $next]];
+$pushed = fn () => array_map(fn ($j) => (new ReflectionClass($j))->getShortName(), \craft\helpers\Queue::$pushed);
+
+$resetJob([$ok([$item(1), $item(2)], 2), $ok([$item(3)], null)]);
+$execute(new UnsortedFilesJob(['runId' => 7]));
+check('job: one execution takes one page, saves the cursor and pushes itself', [[0], [1, 2], 2, ['UnsortedFilesJob'], 'unsorted'], [$jobApi->asked, $jobImports->ids, $jobRuns->state['unsorted']['after'], $pushed(), $jobRuns->step]);
+check('job: the run is touched per file', 3, count(array_keys($jobRuns->log, 'touch')));
+$execute(new UnsortedFilesJob(['runId' => 7]));
+check('job: the last page hands on to the report', [[0, 2], [1, 2, 3], 'report', ['UnsortedFilesJob', 'FinaliseRunJob'], 3, true], [$jobApi->asked, $jobImports->ids, $jobRuns->step, $pushed(), $jobRuns->state['unsorted']['imported'], $jobRuns->state['unsorted']['done']]);
+
+$resetJob([['status' => 404]]);
+$execute(new UnsortedFilesJob(['runId' => 7]));
+check('job: an older ContentiQ is said plainly, and the report follows', ['report', 'Unsorted files weren’t imported. This version of ContentiQ can’t send them.', ['FinaliseRunJob']], [$jobRuns->step, $jobRuns->state['unsorted']['warning'], $pushed()]);
+
+$resetJob([new Error('anything at all')]);
+$execute(new UnsortedFilesJob(['runId' => 7]));
+check('job: whatever is thrown, the run is not failed and the report follows', ['report', ['FinaliseRunJob'], ['touch']], [$jobRuns->step, $pushed(), $jobRuns->log]);
+
+$resetJob([['status' => 429, 'retryAfter' => 1]]);
+$execute(new UnsortedFilesJob(['runId' => 7]));
+check('job: too many requests waits and asks again, keeping its place', ['unsorted', 1, ['UnsortedFilesJob']], [$jobRuns->step, $jobRuns->state['unsorted']['rateLimits'], $pushed()]);
+
+$resetJob([$ok([], 0)]);
+$execute(new UnsortedFilesJob(['runId' => 7]));
+check('job: a cursor that does not move ends the pass', ['report', ['FinaliseRunJob']], [$jobRuns->step, $pushed()]);
+
+$resetJob([]);
+$jobRuns->step  = 'report';
+$jobRuns->state = ['unsorted' => ['done' => true]];
+$execute(new UnsortedFilesJob(['runId' => 7]));
+check('job: re-delivered after finishing, it only re-pushes the report', [[], ['FinaliseRunJob']], [$jobApi->asked, $pushed()]);
+
+// FinaliseRunJob around it.
+\craft\db\Query::$tables['{{%contentiq_sync_pages}}'] = [];
+$resetJob([]);
+$jobRuns->step = 'lock';
+$execute(new FinaliseRunJob(['runId' => 7]));
+check('finalise: asked for, it hands over after lock and does not report yet', ['unsorted', ['UnsortedFilesJob'], null], [$jobRuns->step, $pushed(), $jobRuns->finished]);
+
+$resetJob([]);
+$jobRuns->step = 'lock';
+$jobRuns->options = [];
+$execute(new FinaliseRunJob(['runId' => 7]));
+check('finalise: not asked for, nothing about Unsorted is touched', [[], [], null, 'success'], [$pushed(), $jobRuns->state['unsorted'] ?? [], $jobRuns->finished[1]['unsorted'], $jobRuns->finished[0]]);
+
+$resetJob([]);
+$jobRuns->finished = null;
+$jobRuns->step    = 'report';
+$jobRuns->options = ['unsorted' => true];
+$jobRuns->state   = ['rekeyWarning' => AssetRekeyService::WARNING, 'unsorted' => ['done' => true, 'imported' => 12, 'here' => 3, 'failed' => 1, 'failures' => ['a.exe: Refused.']] + UnsortedFiles::start()];
+$execute(new FinaliseRunJob(['runId' => 7]));
+check('finalise: the report carries the line, the failure and the re-key warning', ['warnings', 'Unsorted files: 12 imported, 3 already here, 1 failed', ['a.exe: Refused.'], AssetRekeyService::WARNING], [$jobRuns->finished[0], $jobRuns->finished[1]['unsorted']['line'], $jobRuns->finished[1]['unsorted']['failures'], $jobRuns->finished[1]['rekeyWarning']]);
+
+$resetJob([]);
+$jobRuns->finished = null;
+$jobRuns->step    = 'report';
+$jobRuns->options = [];
+$jobRuns->state   = ['replacedWarning' => AssetRekeyService::REPLACED_WARNING];
+$execute(new FinaliseRunJob(['runId' => 7]));
+check('finalise: the replaced-file warning is on the report and marks the run', ['warnings', AssetRekeyService::REPLACED_WARNING], [$jobRuns->finished[0], $jobRuns->finished[1]['replacedWarning']]);
+
+$syncTwig = file_get_contents(__DIR__ . '/../src/templates/_cp/sync.twig');
+check('consent: the box is never pre-ticked and the browser may not restore it', true, str_contains($syncTwig, '<input type="checkbox" id="contentiq-unsorted-cb" autocomplete="off">'));
+check('consent: the console flag is off by default', true, str_contains(file_get_contents(__DIR__ . '/../src/console/controllers/SyncController.php'), 'public bool $unsorted = false;'));
+
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevPlugin;
+\Craft::$app = $prevApp;
+
+// -----------------------------------------------------------------------------
+// Review fixes (1.48.0): stalled runs, list items, the sidebar's re-key, the
+// selection hint, consent, the job's guards and the asset + key transaction.
+// -----------------------------------------------------------------------------
+require_once __DIR__ . '/fixtures/craft-web-stubs.php';
+require_once __DIR__ . '/../src/jobs/StageRunJob.php';
+require_once __DIR__ . '/../src/controllers/CpController.php';
+require_once __DIR__ . '/../src/console/controllers/SyncController.php';
+
+use matrixcreate\contentiqimporter\console\controllers\SyncController;
+use matrixcreate\contentiqimporter\controllers\CpController;
+
+echo "\nStalled at the Unsorted files — the run is finished, never failed\n";
+
+$stallRuns = new class extends \matrixcreate\contentiqimporter\services\SyncRunService {
+    /** @var array<int, array> id => phase, step, state, heartbeat */
+    public array $runs = [];
+    public array $failed = [];
+    public array $finished = [];
+    public array $created = [];
+    public bool $queued = false;
+
+    public function loadRun(int $id): ?SyncRun
+    {
+        $r = $this->runs[$id] ?? null;
+
+        return $r === null ? null : new SyncRun($id, 'api', $r['phase'], $r['step'], $r['status'] ?? 'pending', ['unsorted' => true], $r['state'], null, null, $r['heartbeat'], 5, 0, 0, null, null);
+    }
+    public function hasActiveRun(): ?SyncRun
+    {
+        foreach ($this->runs as $id => $r) {
+            if (!in_array($r['phase'], ['done', 'failed'], true)) {
+                return $this->loadRun($id);
+            }
+        }
+
+        return null;
+    }
+    public function hasQueuedJob(?int $queueJobId): bool { return $this->queued; }
+    public function getState(int $id): array { return $this->runs[$id]['state']; }
+    public function setState(int $id, array $state): void { $this->runs[$id]['state'] = $state; }
+    public function advance(int $id, string $phase, ?string $step = null): void { $this->runs[$id]['phase'] = $phase; $this->runs[$id]['step'] = $step; }
+    public function setImageCount(int $id, int $count): void {}
+    public function setQueueJobId(int $id, ?int $jobId): void {}
+    public function counts(int $id): array { return []; }
+    public function fail(int $id, string $error): void { $this->failed[] = $id; $this->runs[$id]['phase'] = 'failed'; }
+    public function finish(int $id, string $status, array $result): void
+    {
+        $this->finished[$id] = [$status, $result];
+        $this->runs[$id]['phase']  = 'done';
+        $this->runs[$id]['status'] = $status;
+    }
+    public function createRun(string $source, array $options, ?int $importedBy, string $filename): SyncRun
+    {
+        $this->created[] = $options;
+
+        return new SyncRun(99, $source, 'staging', null, 'pending', $options, [], null, null, null, null, 0, 0, null, null);
+    }
+};
+$relocks = new class {
+    public int $count = 0;
+    public function relockGlobals($message = null): void { $this->count++; }
+};
+$body = new class {
+    public array $params = [];
+    public function getBodyParam(string $name, $default = null) { return $this->params[$name] ?? $default; }
+    public function getRequiredQueryParam(string $name) { return 1; }
+};
+$stallLock = new class {
+    public bool $free = true;
+    public array $log = [];
+    public function acquire($name, $timeout = 0): bool { $this->log[] = ['acquire', $name, $timeout]; return $this->free; }
+    public function release($name): void { $this->log[] = ['release', $name]; }
+};
+\Craft::$app = new class($body, $stallLock) {
+    public object $config;
+    public function __construct(private object $request, private object $lock)
+    {
+        $this->config = new class {
+            public function getConfigFromFile(string $name): array { return []; }
+        };
+    }
+    public function getRequest(): object { return $this->request; }
+    public function getMutex(): object { return $this->lock; }
+    public function getUser(): object { return new class { public function getId(): int { return 1; } }; }
+};
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = new class($stallRuns, $relocks) {
+    public function __construct(public object $syncRuns, public object $locks) {}
+    public function getSettings(): object { return (object)['contentiqUrl' => 'https://ciq.test', 'apiKey' => 'k']; }
+};
+\craft\db\Query::$tables['{{%contentiq_sync_pages}}'] = [];
+
+$old   = '2000-01-01 00:00:00';
+$fresh = gmdate('Y-m-d H:i:s');
+$stall = function (?string $step, array $state = [], ?string $heartbeat = null) use ($stallRuns, $stallLock, $relocks, $body, $old): void {
+    $stallLock->free     = true;
+    $stallLock->log      = [];
+    $stallRuns->runs     = [1 => ['phase' => 'finalising', 'step' => $step, 'state' => $state, 'heartbeat' => $heartbeat ?? $old]];
+    $stallRuns->failed   = [];
+    $stallRuns->finished = [];
+    $stallRuns->created  = [];
+    $stallRuns->queued   = false;
+    $relocks->count      = 0;
+    $body->params        = ['unlockIds' => '[]'];
+    \craft\helpers\Queue::$pushed = [];
+};
+$midway = ['unsorted' => ['imported' => 4, 'after' => 40] + UnsortedFiles::start()];
+$cp     = new CpController();
+
+$stall('unsorted', $midway);
+$response = $cp->actionRunSync()->data;
+check('stalled: the Sync button finishes the run and starts the new one, no fail, no relock', [true, [], 0, 'done', 1], [$response['success'], $stallRuns->failed, $relocks->count, $stallRuns->runs[1]['phase'], count($stallRuns->created)]);
+check('stalled: the report keeps the count and says the files stopped', ['warnings', 'Unsorted files: 4 imported', UnsortedFiles::STOPPED_WARNING], [$stallRuns->finished[1][0] ?? null, $stallRuns->finished[1][1]['unsorted']['line'] ?? null, $stallRuns->finished[1][1]['unsorted']['warning'] ?? null]);
+
+$stall('unsorted', $midway);
+$status = $cp->actionSyncStatus()->data;
+check('stalled: the status poll finishes it too and reads as done', ['done', 'warnings', [], 0], [$status['phase'], $status['status'], $stallRuns->failed, $relocks->count]);
+
+$stall('unsorted', $midway);
+$console = new SyncController();
+$console->actionRun();
+check('stalled: sync/run finishes it before starting, so the new run is not refused', ['done', [], 1], [$stallRuns->runs[1]['phase'], $stallRuns->failed, count($stallRuns->created)]);
+
+$stall('report', ['unsorted' => ['done' => true, 'here' => 2] + UnsortedFiles::start()]);
+$cp->actionRunSync();
+check('stalled: dead between the Unsorted files and the report is finished too', ['done', [], 'Unsorted files: 2 already here'], [$stallRuns->runs[1]['phase'], $stallRuns->failed, $stallRuns->finished[1][1]['unsorted']['line'] ?? null]);
+
+$stall('lock');
+$cp->actionRunSync();
+check('control: a run stalled anywhere else is still failed and relocked', [[1], 1], [$stallRuns->failed, $relocks->count]);
+
+$stall('unsorted', $midway, $fresh);
+$response = $cp->actionRunSync()->data;
+check('control: a run that is not stale is left alone', [false, 'finalising', []], [$response['success'], $stallRuns->runs[1]['phase'], $stallRuns->failed]);
+
+$stall('unsorted', $midway);
+$stallRuns->queued = true;
+$console->actionRun();
+check('control: a run with a job still queued is left alone', 'finalising', $stallRuns->runs[1]['phase']);
+
+$stall('unsorted', $midway, $fresh);
+$console->actionRun();
+check('control: sync/run leaves a run that is not stale alone', 'finalising', $stallRuns->runs[1]['phase']);
+
+// The job's lock, asked for without waiting.
+$untouched = fn () => [$stallRuns->runs[1]['phase'], $stallRuns->failed, $stallRuns->finished, $relocks->count];
+$asIs      = ['finalising', [], [], 0];
+
+$stall('unsorted', $midway);
+$stallLock->free = false;
+$response = $cp->actionRunSync()->data;
+check('lock held: the Sync button says a sync is in progress and touches nothing', [false, 'A sync is already in progress — wait for it to finish.', $asIs, 0], [$response['success'], $response['error'] ?? null, $untouched(), count($stallRuns->created)]);
+check('lock held: asked for the job\'s own lock, without waiting', [['acquire', 'contentiq-unsorted-1', 0]], $stallLock->log);
+
+$stall('unsorted', $midway);
+$stallLock->free = false;
+$status = $cp->actionSyncStatus()->data;
+check('lock held: the status poll reads as running and fails nothing', ['pending', false, $asIs], [$status['status'], $status['stale'], $untouched()]);
+
+$stall('unsorted', $midway);
+$stallLock->free = false;
+$console->actionRun();
+check('lock held: sync/run leaves the run alone', $asIs, $untouched());
+
+$stall('unsorted', $midway);
+UnsortedFilesJob::closeStalled($stallRuns->loadRun(1));
+check('lock: released after the run is closed', ['release', 'contentiq-unsorted-1'], end($stallLock->log));
+
+$stall('unsorted', $midway);
+$late = $stallRuns->loadRun(1);
+UnsortedFilesJob::closeStalled($stallRuns->loadRun(1));
+$stallRuns->finished = []; // A second finish writes the same thing, so only an empty log shows it.
+check('closed meanwhile: a caller that loaded the run earlier leaves it closed', [UnsortedFilesJob::STALL_CLOSED, 'done', [], []], [UnsortedFilesJob::closeStalled($late), $stallRuns->runs[1]['phase'], $stallRuns->finished, $stallRuns->failed]);
+check('closed meanwhile: the lock is still let go', ['release', 'contentiq-unsorted-1'], end($stallLock->log));
+
+// Both checks, in both places, for a run that could be closed and one that would be failed.
+foreach (['unsorted', 'lock'] as $step) {
+    foreach (['not stale' => [$fresh, false], 'a job still queued' => [$old, true]] as $case => [$beat, $queued]) {
+        $stall($step, $midway, $beat);
+        $stallRuns->queued = $queued;
+        $status = $cp->actionSyncStatus()->data;
+        check("status poll at {$step}, {$case}: nothing closed or failed", ['pending', $asIs], [$status['status'], $untouched()]);
+
+        $stall($step, $midway, $beat);
+        $stallRuns->queued = $queued;
+        $response = $cp->actionRunSync()->data;
+        check("Sync button at {$step}, {$case}: refused, nothing closed or failed", [false, $asIs], [$response['success'], $untouched()]);
+    }
+}
+
+$stall('lock');
+$status = $cp->actionSyncStatus()->data;
+check('control: the status poll still fails a run stalled elsewhere', ['errors', true, [1], 1], [$status['status'], $status['stale'], $stallRuns->failed, $relocks->count]);
+
+$stall('unsorted', $midway);
+$stallRuns->runs[1]['phase'] = 'importing';
+check('closeStalled: only a run that is finalising', [UnsortedFilesJob::STALL_OTHER, ['importing', [], [], 0]], [UnsortedFilesJob::closeStalled($stallRuns->loadRun(1)), $untouched()]);
+
+$stall('report', ['unsorted' => ['done' => false] + UnsortedFiles::start()]);
+check('closeStalled: at the report step, only when Unsorted is done', [UnsortedFilesJob::STALL_OTHER, $asIs], [UnsortedFilesJob::closeStalled($stallRuns->loadRun(1)), $untouched()]);
+
+$stall('report');
+check('closeStalled: a report step with no Unsorted files is not its business', [UnsortedFilesJob::STALL_OTHER, $asIs], [UnsortedFilesJob::closeStalled($stallRuns->loadRun(1)), $untouched()]);
+
+\craft\web\Controller::$required = [];
+\craft\web\Controller::$deny     = true;
+$stall('unsorted', $midway);
+$refused = null;
+
+try {
+    $cp->actionSyncStatus();
+} catch (\RuntimeException $e) {
+    $refused = $e->getMessage();
+}
+
+check('status poll: needs the sync permission, before it touches anything', ['forbidden: contentiq-importer:sync', $asIs], [$refused, $untouched()]);
+\craft\web\Controller::$deny = false;
+
+echo "\nConsent — Unsorted only when asked\n";
+
+$asked = function (array $params) use ($stall, $stallRuns, $body, $cp): bool {
+    $stall(null);
+    $stallRuns->runs = [];
+    $body->params    = $params;
+    $cp->actionRunSync();
+
+    return $stallRuns->created[0]['unsorted'];
+};
+check('consent: the Sync screen is off unless the box is sent ticked', [false, false, true], [$asked([]), $asked(['unsorted' => '0']), $asked(['unsorted' => '1'])]);
+
+$consoleRun = function (bool $flag) use ($stall, $stallRuns): bool {
+    $stall(null);
+    $stallRuns->runs = [];
+    $controller = new SyncController();
+
+    if ($flag) {
+        $controller->unsorted = true;
+    }
+
+    $controller->actionRun();
+
+    return $stallRuns->created[0]['unsorted'];
+};
+check('consent: --unsorted reaches the run, and is off without it', [false, true], [$consoleRun(false), $consoleRun(true)]);
+check('consent: the console offers --unsorted on run', true, in_array('unsorted', (new SyncController())->options('run'), true));
+
+echo "\nUnsorted files — whatever a list item holds\n";
+
+// Craft turns warnings ("Array to string conversion") into exceptions.
+set_error_handler(function (int $level, string $message, string $file, int $line): never {
+    throw new ErrorException($message, 0, $level, $file, $line);
+});
+
+try {
+    $odd = [
+        ['id' => 1, 'filename' => ['x'], 'key' => ['y']],
+        ['id' => 2, 'filename' => new stdClass(), 'key' => '1/_library/two.jpg'],
+        ['id' => 3, 'filename' => 'three.jpg'],
+    ];
+    $oddRun = UnsortedFiles::runItems(
+        UnsortedFiles::start(),
+        $odd,
+        fn (array $i) => ['outcome' => 'failed', 'reason' => 'No.'],
+        fn (array $p) => null,
+        fn () => false,
+    );
+    check('items: a name that is not text never stops the files after it', ['file 1: No.', 'two.jpg: No.', 'three.jpg: No.'], $oddRun['progress']['failures']);
+
+    $fakeImages->calls  = [];
+    $fakeImages->result = ['id' => 1, 'reused' => false, 'warning' => null];
+    $previous = [\matrixcreate\contentiqimporter\ContentIQImporter::$plugin, \Craft::$app];
+    \matrixcreate\contentiqimporter\ContentIQImporter::$plugin = (object)['images' => $fakeImages];
+    \Craft::$app = new class {
+        public function getConfig(): object
+        {
+            return new class {
+                public function getConfigFromFile(string $name): array { return []; }
+            };
+        }
+    };
+    $imports = new \matrixcreate\contentiqimporter\services\ImportService();
+    $good    = ['key' => '1/_library/a.jpg', 'url' => 'u', 'mime' => 'image/jpeg'];
+    check('items: a key or url that is not text is refused', ['failed', 'failed'], [
+        $imports->importUnsortedFile(['key' => ['k']] + $good)['outcome'],
+        $imports->importUnsortedFile(['url' => ['u']] + $good)['outcome'],
+    ]);
+    $imports->importUnsortedFile(['folder' => ['f'], 'alt' => ['a'], 'filename' => ['n']] + $good);
+    check('items: an optional field that is not text is treated as not sent', ['images', 'images', 'contentiq/unsorted'], $fakeImages->calls[0] ?? null);
+    $imports->importUnsortedFile(['mime' => ['image/jpeg']] + $good);
+    check('items: ...mime too', 'documents', $fakeImages->calls[2][0] ?? null);
+    [\matrixcreate\contentiqimporter\ContentIQImporter::$plugin, \Craft::$app] = $previous;
+} catch (Throwable $e) {
+    check('items: nothing in a list item throws', null, $e->getMessage());
+} finally {
+    restore_error_handler();
+}
+
+echo "\nRe-key — the sidebar asks once, briefly\n";
+
+$sidebarApi = new class {
+    public array $calls = [];
+    public function fetchMovedAssets(int $timeout = 15, int $connectTimeout = 5): array
+    {
+        $this->calls[] = [$timeout, $connectTimeout];
+
+        return ['configured' => true, 'success' => false, 'status' => 429, 'data' => null, 'error' => null, 'retryAfter' => 10];
+    }
+};
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = (object)['api' => $sidebarApi];
+$waits = [];
+check('rekey sidebar: one short request, no wait, no retry, the warning', [AssetRekeyService::WARNING, [[5, 3]], []], [$rekeyService->run(interactive: true), $sidebarApi->calls, $waits]);
+$sidebarApi->calls = [];
+$rekeyService->run();
+check('rekey queue and console: still the one retry, on the longer timeout', [[[15, 5], [15, 5]], [10]], [$sidebarApi->calls, $waits]);
+check('rekey sidebar: the widget sync asks this way', true, str_contains($cpSrc = file_get_contents(__DIR__ . '/../src/controllers/CpController.php'), 'assetRekey->run(interactive: true)'));
+
+// The hint's wording is client-side: these pin its branches and listeners.
+echo "\nSync screen — the hint with no entry ticked\n";
+
+$hint = substr($syncTwig, strpos($syncTwig, 'function emptySelectionHint()'), 900);
+check('hint: each thing still ticked is named', true,
+    str_contains($hint, "if (globals && globals.checked && unsorted && unsorted.checked) {\n                return 'No entries selected — only globals and Unsorted files will be synced.';")
+    && str_contains($hint, "if (globals && globals.checked) {\n                return 'No entries selected — only globals will be synced.';")
+    && str_contains($hint, "if (unsorted && unsorted.checked) {\n                return 'No entries selected — only Unsorted files will be imported.';")
+    && str_contains($hint, "return 'No entries selected — nothing will be synced.';"));
+check('hint: it is used, and follows both boxes', true,
+    str_contains($syncTwig, 'btnHintEl.textContent = emptySelectionHint();')
+    && str_contains($syncTwig, "['contentiq-globals-cb', 'contentiq-unsorted-cb'].forEach(")
+    && str_contains($syncTwig, "box.addEventListener('change', updateSummary)"));
+
+echo "\nUnsorted job — phase and lock\n";
+
+$lock = new class {
+    public bool $free = true;
+    public array $log = [];
+    public function acquire($name, $timeout = 0): bool { $this->log[] = ['acquire', $name, $timeout]; return $this->free; }
+    public function release($name): void { $this->log[] = ['release', $name]; }
+};
+$guardRuns = new class extends \matrixcreate\contentiqimporter\services\SyncRunService {
+    public string $phase = 'finalising';
+    public ?object $lock = null;
+    public function loadRun(int $id): SyncRun
+    {
+        $this->lock->log[] = ['load'];
+
+        return new SyncRun($id, 'api', $this->phase, 'unsorted', 'pending', ['unsorted' => true], [], null, null, null, null, 0, 0, null, null);
+    }
+    public function touch(int $id): void {}
+    public function getState(int $id): array { return []; }
+    public function setState(int $id, array $state): void {}
+    public function advance(int $id, string $phase, ?string $step = null): void {}
+    public function setQueueJobId(int $id, ?int $jobId): void {}
+};
+$guardRuns->lock = $lock;
+$guardApi = new class {
+    public int $calls = 0;
+    public function fetchUnfiledAssets(int $after): array
+    {
+        $this->calls++;
+
+        return ['configured' => true, 'success' => true, 'status' => 200, 'data' => ['assets' => [], 'next' => null], 'error' => null, 'retryAfter' => null];
+    }
+};
+$guardImages = new class {
+    public function forgetLockedGalleries(): void {}
+};
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = (object)['syncRuns' => $guardRuns, 'api' => $guardApi, 'images' => $guardImages];
+\Craft::$app = new class($lock) {
+    public object $config;
+    public function __construct(private object $lock)
+    {
+        $this->config = new class {
+            public function getConfigFromFile(string $name): array { return []; }
+        };
+    }
+    public function getMutex(): object { return $this->lock; }
+};
+$guard = function (string $phase, bool $free) use ($guardRuns, $guardApi, $lock): void {
+    $guardRuns->phase = $phase;
+    $lock->free       = $free;
+    $lock->log        = [];
+    $guardApi->calls  = 0;
+    \craft\helpers\Queue::$pushed = [];
+    (new UnsortedFilesJob(['runId' => 7]))->execute(null);
+};
+foreach (['done', 'failed', 'importing'] as $phase) {
+    $guard($phase, true);
+    check("job: does nothing for a run in the {$phase} phase", [0, 0], [$guardApi->calls, count(\craft\helpers\Queue::$pushed)]);
+}
+$guard('finalising', false);
+check('job: does nothing while another execution holds the lock', [0, 0], [$guardApi->calls, count(\craft\helpers\Queue::$pushed)]);
+$guard('finalising', true);
+check('job: waits for the lock, reads the run under it, and releases it', [['acquire', 'load', 'release'], true, 1], [array_column($lock->log, 0), $lock->log[0][2] > 0, $guardApi->calls]);
+
+echo "\nUnsorted files — a new asset and its key are saved together\n";
+
+$txDb = new class {
+    public array $log = [];
+    public bool $insertFails = false;
+    private array $_assets = [];
+    public function beginTransaction(): object
+    {
+        $this->log[]   = 'begin';
+        $this->_assets = \craft\elements\Asset::$store;
+
+        return new class($this) {
+            private bool $_active = true;
+            public function __construct(private object $db) {}
+            public function getIsActive(): bool { return $this->_active; }
+            public function commit(): void { $this->_active = false; $this->db->log[] = 'commit'; }
+            public function rollBack(): void { $this->_active = false; $this->db->log[] = 'rollback'; $this->db->restore(); }
+        };
+    }
+    public function restore(): void { \craft\elements\Asset::$store = $this->_assets; }
+    public function columnExists(string $table, string $column): bool { return true; }
+    public function createCommand(): object
+    {
+        return new class($this) {
+            private array $_row = [];
+            public function __construct(private object $db) {}
+            public function insert(string $table, array $row): static { $this->_row = [$table, $row]; return $this; }
+            public function update(string $table, array $values, array $where): static { $this->_row = []; return $this; }
+            public function execute(): int
+            {
+                if ($this->_row === []) {
+                    return 1;
+                }
+                if ($this->db->insertFails) {
+                    throw new RuntimeException('insert failed');
+                }
+                $this->db->log[] = 'key';
+                \craft\db\Query::$tables[$this->_row[0]][] = $this->_row[1];
+
+                return 1;
+            }
+        };
+    }
+};
+\Craft::$guzzle = new class {
+    public function request(string $method, string $url, array $options): object
+    {
+        file_put_contents($options['sink'], 'bytes');
+
+        return new class { public function getStatusCode(): int { return 200; } };
+    }
+};
+\Craft::$app = new class($txDb) {
+    public function __construct(private object $db) {}
+    public function getDb(): object { return $this->db; }
+    public function getConfig(): object { return new class { public function getGeneral(): object { return (object)['devMode' => true]; } }; }
+    public function getPath(): object { return new class { public function getTempPath(): string { return sys_get_temp_dir(); } }; }
+    public function getElements(): object
+    {
+        return new class($this->db) {
+            public function __construct(private object $db) {}
+            public function saveElement($asset): bool
+            {
+                $this->db->log[] = 'asset';
+                $asset->id = 970;
+                \craft\elements\Asset::$store[970] = $asset;
+
+                return true;
+            }
+        };
+    }
+};
+$txImages = new ImageImportService();
+$setPrivate($txImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $unsortedFolder, '_lockedGalleries' => [], '_allowPrivateAssetUrls' => true, '_privateUrlBypassLogged' => true]);
+$download = function (bool $insertFails) use ($txDb, $txImages, $file): ?array {
+    $txDb->log         = [];
+    $txDb->insertFails = $insertFails;
+    \craft\elements\Asset::$store = [];
+    \craft\db\Query::$tables['{{%contentiq_asset_syncs}}'] = [];
+
+    return $txImages->importUnfiled($file('1/_library/new.jpg'), true);
+};
+$result = $download(false);
+check('transaction: the asset and its key are written inside one', [970, ['begin', 'asset', 'key', 'commit']], [$result['id'] ?? null, array_slice($txDb->log, 0, 4)]);
+$result = $download(true);
+check('transaction: a key that cannot be written takes the new asset back with it', [null, ['begin', 'asset', 'rollback'], []], [$result, $txDb->log, \craft\elements\Asset::$store]);
+check('transaction: the reason is the save, not the download', 'Craft couldn’t save it.', $txImages->getLastError());
+
+// -----------------------------------------------------------------------------
+// Replaced files (GET assets/fingerprints, 1.48.0): the real re-key, the real
+// set-aside and the real import, against a fake ContentiQ. The fake save
+// REWRITES the temp file, as Craft does to a picture.
+// -----------------------------------------------------------------------------
+require_once __DIR__ . '/../src/helpers/AssetFingerprint.php';
+
+use matrixcreate\contentiqimporter\helpers\AssetFingerprint;
+
+echo "\nReplaced files — a sync end to end\n";
+
+$prevZone = date_default_timezone_get();
+// Craft's date columns are UTC with no zone: read in any other they are wrong.
+date_default_timezone_set('Australia/Sydney');
+
+$syncs = '{{%contentiq_asset_syncs}}';
+
+/** What ContentiQ holds: key => [bytes, bytes_since, key_since]; and its moved list. */
+$ciq = new class {
+    public array $files = [];
+    public array $moved = [];
+    public bool $complete = true;
+    public ?array $answer = null;
+    public array $calls = [];
+
+    public function fetchMovedAssets(int $timeout = 15, int $connectTimeout = 5): array
+    {
+        return $this->_ok(['moved' => $this->moved]);
+    }
+
+    public function fetchAssetFingerprints(int $timeout = 15, int $connectTimeout = 5): array
+    {
+        $this->calls[] = [$timeout, $connectTimeout];
+
+        if ($this->answer !== null) {
+            return $this->answer;
+        }
+
+        $list = [];
+
+        foreach ($this->files as $key => [$bytes, $bytesSince, $keySince]) {
+            $list[$key] = ['sha256' => hash('sha256', $bytes), 'bytes_since' => $bytesSince, 'key_since' => $keySince];
+        }
+
+        return $this->_ok(['schema_version' => '1.12.0', 'complete' => $this->complete, 'fingerprints' => $list]);
+    }
+
+    private function _ok(array $data): array
+    {
+        return ['configured' => true, 'success' => true, 'status' => 200, 'data' => $data, 'error' => null, 'retryAfter' => null];
+    }
+};
+
+$fpDb = new class {
+    public array $missing = [];
+    public ?int $refuseRow = null;
+    public array $writes = [];
+    public array $inserts = [];
+    public array $tables = [];
+    public int $nextRow = 1;
+
+    public function columnExists(string $table, string $column): bool
+    {
+        return !in_array($column, $this->missing, true);
+    }
+
+    public function beginTransaction(): object
+    {
+        // A rollback puts the tables back, as a database would.
+        return new class(\craft\db\Query::$tables) {
+            private bool $_open = true;
+            public function __construct(private array $_before) {}
+            public function commit(): void { $this->_open = false; }
+            public function rollBack(): void { $this->_open = false; \craft\db\Query::$tables = $this->_before; }
+            public function getIsActive(): bool { return $this->_open; }
+        };
+    }
+
+    public function createCommand(): object
+    {
+        return new class($this) {
+            private array $_do = [];
+
+            public function __construct(private object $db) {}
+
+            public function insert(string $table, array $values): static { $this->_do = ['insert', $table, $values, []]; return $this; }
+            public function update(string $table, array $values, array $where): static { $this->_do = ['update', $table, $values, $where]; return $this; }
+            public function delete(string $table, array $where): static { $this->_do = ['delete', $table, [], $where]; return $this; }
+
+            public function execute(): int
+            {
+                [$verb, $table, $values, $where] = $this->_do;
+
+                if (array_intersect(array_keys($values), $this->db->missing) !== []) {
+                    throw new RuntimeException('Unknown column');
+                }
+
+                $column = array_key_first($where);
+
+                if ($verb === 'insert') {
+                    \craft\db\Query::$tables[$table][] = ['id' => $this->db->nextRow++] + $values;
+                    $this->db->inserts[] = $values;
+                } elseif ($verb === 'delete') {
+                    \craft\db\Query::$tables[$table] = array_values(array_filter(\craft\db\Query::$tables[$table], fn ($row) => $row[$column] != $where[$column]));
+                } else {
+                    if ($column === 'id' && $where['id'] === $this->db->refuseRow) {
+                        throw new RuntimeException('write refused');
+                    }
+
+                    foreach (\craft\db\Query::$tables[$table] as &$row) {
+                        if ($row[$column] == $where[$column]) {
+                            $row = array_merge($row, $values);
+                        }
+                    }
+                }
+
+                $this->db->writes[] = $verb;
+                $this->db->tables[$table] = true;
+
+                return 1;
+            }
+        };
+    }
+};
+
+$fpSite = new class {
+    /** UTC, as Craft stores it: when the next asset is saved. */
+    public string $now = '2026-12-10 12:00:00';
+    public int $nextAsset = 500;
+    public int $saved = 0;
+    public bool $downloadFails = false;
+    public bool $moveFails = false;
+    public int $moveThrows = 0;
+
+    public function element(int $id, string $filename, ?string $created = null, int $folderId = 10): void
+    {
+        $created ??= $this->now;
+        \craft\elements\Asset::make($id, $filename, $folderId, str_replace(' ', 'T', $created) . '+00:00');
+        \craft\db\Query::$tables['{{%elements}}'][] = ['id' => $id, 'dateCreated' => $created, 'dateDeleted' => null];
+        \craft\db\Query::$tables['{{%assets}}'][] = ['id' => $id, 'folderId' => $folderId];
+    }
+};
+
+// Folders by id: the page's, its gallery, its flat legacy base; Replaced is made on demand.
+$fpFolders = new class($fpSite) {
+    public array $paths = [];
+
+    public function __construct(private object $site) {}
+
+    public function getFolderById(int $id): ?\craft\models\VolumeFolder
+    {
+        if (!isset($this->paths[$id])) {
+            return null;
+        }
+
+        $folder       = new \craft\models\VolumeFolder($id, 1);
+        $folder->path = $this->paths[$id] . '/';
+
+        return $folder;
+    }
+
+    public function ensureFolderByFullPathAndVolume(string $path, $volume, bool $justRecord = true): \craft\models\VolumeFolder
+    {
+        $id = array_search($path, $this->paths, true);
+
+        if ($id === false) {
+            $id = max(array_keys($this->paths)) + 1;
+            $this->paths[$id] = $path;
+        }
+
+        return $this->getFolderById($id);
+    }
+
+    public function findFolder(array $criteria): ?\craft\models\VolumeFolder
+    {
+        $id = array_search(rtrim($criteria['path'], '/'), $this->paths, true);
+
+        return $id === false ? null : $this->getFolderById($id);
+    }
+
+    public function moveAsset($asset, $folder): bool
+    {
+        if ($this->site->moveFails) {
+            return false;
+        }
+
+        if ($asset->id === $this->site->moveThrows) {
+            throw new RuntimeException('disk');
+        }
+
+        $taken = fn (string $name) => array_filter(\craft\elements\Asset::$store, fn ($a) => $a->folderId === $folder->id && $a->filename === $name);
+        $name  = $asset->filename;
+
+        for ($i = 1; $taken($name) !== []; $i++) {
+            if (!$asset->avoidFilenameConflicts) {
+                return false;
+            }
+
+            $name = "{$asset->filename}_{$i}";
+        }
+
+        $asset->filename = $name;
+        $asset->folderId = $folder->id;
+
+        foreach (\craft\db\Query::$tables['{{%assets}}'] as &$row) {
+            if ($row['id'] === $asset->id) {
+                $row['folderId'] = $folder->id;
+            }
+        }
+
+        return true;
+    }
+};
+
+\Craft::$guzzle = new class($ciq, $fpSite) {
+    public function __construct(private object $ciq, private object $site) {}
+
+    public function request(string $method, string $url, array $options): object
+    {
+        $key = substr(parse_url($url, PHP_URL_PATH), 1);
+        $ok  = !$this->site->downloadFails && isset($this->ciq->files[$key]);
+        file_put_contents($options['sink'], $ok ? $this->ciq->files[$key][0] : 'no');
+
+        return new class($ok) {
+            public function __construct(private bool $ok) {}
+            public function getStatusCode(): int { return $this->ok ? 200 : 404; }
+        };
+    }
+};
+\Craft::$app = new class($fpDb, $fpSite, $fpFolders) {
+    public function __construct(private object $db, private object $site, private object $folders) {}
+    public function getDb(): object { return $this->db; }
+    public function getAssets(): object { return $this->folders; }
+    public function getVolumes(): object
+    {
+        return new class {
+            public function getVolumeByHandle(string $handle): \craft\models\Volume { return new \craft\models\Volume(1); }
+        };
+    }
+    public function getConfig(): object
+    {
+        return new class {
+            public function getGeneral(): object { return (object)['devMode' => true]; }
+            public function getConfigFromFile(string $name): array { return ['assetFolderStrategy' => 'sitemap', 'allowPrivateAssetUrls' => true]; }
+        };
+    }
+    public function getPath(): object { return new class { public function getTempPath(): string { return sys_get_temp_dir(); } }; }
+    public function getElements(): object
+    {
+        return new class($this->site) {
+            public function __construct(private object $site) {}
+            public function saveElement($asset): bool
+            {
+                file_put_contents($asset->tempFilePath, 're-encoded by Craft');
+                $asset->id = $this->site->nextAsset++;
+                $this->site->saved++;
+                [$folder, $filename] = explode('}', $asset->newLocation);
+                $this->site->element($asset->id, $filename, null, (int)substr($folder, strlen('{folder:')));
+
+                return true;
+            }
+        };
+    }
+};
+$fpService = new AssetRekeyService();
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = (object)['api' => $ciq, 'assetRekey' => $fpService];
+$fpImages  = new ImageImportService();
+$setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $pageFolder, '_relocate' => false, '_legacyFolderPath' => null, '_allowPrivateAssetUrls' => true, '_privateUrlBypassLogged' => true]);
+
+$reset = function () use ($ciq, $fpDb, $fpSite, $fpFolders, $fpService, $fpImages, $syncs): void {
+    $fpService->forgetFingerprints();
+    $fpImages->forgetLockedGalleries();
+    [\craft\elements\Entry::$blocks, \craft\elements\Entry::$blockReads, \craft\elements\Entry::$blockReadFails] = [[], 0, false];
+    \craft\db\Query::$tables['{{%volumefolders}}'] = [];
+    \craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [];
+    $fpFolders->paths = [10 => 'contentiq/page', 30 => 'contentiq', 40 => 'contentiq/page/gallery'];
+    $fpSite->moveFails = false;
+    $fpDb->inserts = [];
+    $fpDb->tables = [];
+    \craft\db\Query::$tables['{{%assets}}'] = [];
+    \craft\db\Query::$tables[$syncs] = [];
+    \craft\db\Query::$tables['{{%elements}}'] = [];
+    \craft\elements\Asset::$store = [];
+    [$ciq->files, $ciq->moved, $ciq->complete, $ciq->answer, $ciq->calls] = [[], [], true, null, []];
+    [$fpDb->missing, $fpDb->refuseRow, $fpDb->writes, $fpDb->nextRow] = [[], null, [], 1];
+    [$fpSite->now, $fpSite->nextAsset, $fpSite->saved, $fpSite->downloadFails] = ['2026-12-10 12:00:00', 500, 0, false];
+};
+$before = '2026-12-01T00:00:00+00:00';
+$after  = '2026-12-20T00:00:00+00:00';
+$put    = function (string $key, string $bytes, ?string $bytesSince = null, ?string $keySince = null) use ($ciq, $before): void {
+    $ciq->files[$key] = [$bytes, $bytesSince ?? $before, $keySince ?? $before];
+};
+$pageImage = fn (string $key) => $fpImages->importFromField(['key' => $key, 'url' => 'http://127.0.0.1/' . $key, 'filename' => basename($key)])['id'] ?? null;
+// One sync of one page: the re-key, the set-aside, then the page's picture.
+$sync = function (?string $key = null) use ($fpService, $pageImage): array {
+    $fpService->run();
+    $warning = $fpService->setAsideReplaced();
+
+    return [$key === null ? null : $pageImage($key), $warning];
+};
+$keys    = fn () => array_column(\craft\db\Query::$tables[$syncs], 'image_key');
+$records = fn () => array_column(\craft\db\Query::$tables[$syncs], 'source_sha256');
+// A copy from before this release: a row with no record.
+$oldCopy = function (string $key, int $id, string $created, array $note = []) use ($fpDb, $fpSite, $syncs): void {
+    $fpSite->element($id, basename($key), $created);
+    \craft\db\Query::$tables[$syncs][] = $note + ['id' => $fpDb->nextRow++, 'element_id' => $id, 'image_key' => $key];
+};
+
+$k = '1/340/team.jpg';
+
+$reset();
+$put($k, 'first');
+$first = $sync($k)[0];
+check('record: the sha256 is of the bytes downloaded, not of the file Craft saved', [hash('sha256', 'first')], $records());
+$again  = $sync($k)[0];
+$again2 = $sync($k)[0];
+check('unchanged: a picture Craft re-encodes, synced twice more, stays one asset', [500, 500, 500, 1], [$first, $again, $again2, $fpSite->saved]);
+$fpDb->writes = [];
+$sync();
+check('unchanged: nothing is written for a kept copy', [], $fpDb->writes);
+
+// Case 1 (and delete + upload under the same name): new bytes at the same key.
+$put($k, 'second', $after);
+[$new, $warning] = $sync($k);
+check('replaced: the synced page gets a new asset; the old one stays for the others', [501, true, null], [$new, isset(\craft\elements\Asset::$store[500]), $warning]);
+check('replaced: the old row is set aside under its row id, the new one answers to the key', ["{$k}#replaced-1", $k], $keys());
+check('replaced: and the next sync changes nothing', [501, 2], [$sync($k)[0], $fpSite->saved]);
+$put($k, 'third', $after);
+check('replaced twice: a second new asset, two rows set aside', [502, ["{$k}#replaced-1", "{$k}#replaced-2", $k]], [$sync($k)[0], $keys()]);
+
+// Case 2: a file renamed, another uploaded under the old name, no sync between.
+$reset();
+$put($k, 'first');
+$sync($k);
+$a = '1/340/a.jpg';
+$b = '1/340/b.jpg';
+$reset();
+$put($a, 'picture one');
+$sync($a);
+$ciq->moved = [['from' => $a, 'to' => $b, 'not_before' => $before]];
+$put($a, 'picture two', $after, $after);
+$put($b, 'picture one', $before, $after);
+check('rename + reuse of the name: the old name gets the new picture, the renamed one keeps its copy', [501, 500, 2], [$sync($a)[0], $sync($b)[0], $fpSite->saved]);
+
+// Replaced with a file of the same size, then moved.
+$reset();
+$put($a, 'AAAA');
+$sync($a);
+unset($ciq->files[$a]);
+$ciq->moved = [['from' => $a, 'to' => $b, 'not_before' => $before]];
+$put($b, 'BBBB', $after, $after);
+check('replaced then moved (same size): the re-key follows it, then it is set aside', [501, ["{$b}#replaced-1", $b]], [$sync($b)[0], $keys()]);
+check('set aside: the re-key note is cleared with the key', [null, null], [\craft\db\Query::$tables[$syncs][0]['rekeyed_key'] ?? null, \craft\db\Query::$tables[$syncs][0]['rekeyed_element_id'] ?? null]);
+
+// An editor's crop (other bytes on the site) is never ContentiQ's business.
+$reset();
+$put($k, 'first');
+$sync($k);
+\craft\elements\Asset::$store[500]->alt = 'edited';
+check('editor’s crop or alt, with a record: untouched', [500, [$k], 1], [$sync($k)[0], $keys(), $fpSite->saved]);
+
+// ContentiQ reset a file's time: the date may move, the bytes did not.
+$put($k, 'first', '2027-01-01T00:00:00+00:00', '2027-01-01T00:00:00+00:00');
+check('a later date on the same bytes sets nothing aside', [500, 1], [$sync($k)[0], $fpSite->saved]);
+
+echo "\nReplaced files — copies with no record\n";
+
+$reset();
+$put($k, 'first');
+$oldCopy($k, 700, '2026-12-10 12:00:00');
+$fpDb->writes = [];
+check('no record, made after those bytes and that key: kept, and nothing written', [700, [], 0], [$sync($k)[0], $fpDb->writes, $fpSite->saved]);
+check('no record: ContentiQ’s sha256 is never taken for a copy not downloaded here', [], array_filter($records()));
+
+$reset();
+$put($k, 'first', '2026-12-10T12:00:00+00:00', '2026-12-10T12:00:00+00:00');
+$oldCopy($k, 700, '2026-12-10 12:00:00');
+check('no record: made in the very second of the bytes is kept (UTC column, any server zone)', 700, $sync($k)[0]);
+
+$reset();
+$put($k, 'first', '2026-12-10T12:00:01+00:00');
+$oldCopy($k, 700, '2026-12-10 12:00:00');
+check('no record: older than the bytes by a second is set aside', [500, ["{$k}#replaced-1", $k]], [$sync($k)[0], $keys()]);
+
+$reset();
+$put($k, 'first', $before, $after);
+$oldCopy($k, 700, '2026-12-10 12:00:00');
+check('no record: older than the file’s hold on the key is set aside', 500, $sync($k)[0]);
+
+$reset();
+$put($a, 'first', $before, $before);
+$oldCopy($a, 700, '2026-12-10 12:00:00');
+unset($ciq->files[$a]);
+$ciq->moved = [['from' => $a, 'to' => $b, 'not_before' => $before]];
+$put($b, 'first', $before, $after);
+check('no record: moved then synced is still the one copy (the re-key note stands for key_since)', [700, 700, 0, [$b]], [$sync($b)[0], $sync($b)[0], $fpSite->saved, $keys()]);
+\craft\db\Query::$tables[$syncs][0]['rekeyed_key'] = $a;
+check('no record: a note for another key does not count', 500, $sync($b)[0]);
+
+$reset();
+$put($b, 'first', $after, $after);
+$oldCopy($b, 700, '2026-12-10 12:00:00', ['rekeyed_key' => $b, 'rekeyed_element_id' => 700]);
+check('no record: the note never stands for the bytes’ date', 500, $sync($b)[0]);
+
+foreach (['bytes_since' => ['soon', $before], 'key_since' => [$before, '2026-12-01T00:00:00']] as $field => [$bytesSince, $keySince]) {
+    $reset();
+    $put($k, 'first', $bytesSince, $keySince);
+    $oldCopy($k, 700, '2026-12-10 12:00:00');
+    check("no record: an unreadable {$field} keeps the copy and warns", [700, AssetRekeyService::REPLACED_WARNING, [$k]], [...$sync($k), $keys()]);
+}
+$reset();
+$put($k, 'first', $after);
+$oldCopy($k, 700, '2026-01-01 00:00:00');
+\craft\db\Query::$tables['{{%elements}}'][0]['dateCreated'] = '';
+check('no record: an element date that cannot be read keeps the copy and warns', [AssetRekeyService::REPLACED_WARNING, [$k]], [$sync()[1], $keys()]);
+$reset();
+$put($k, 'first');
+$sync($k);
+$ciq->answer = ['configured' => true, 'success' => true, 'status' => 200, 'error' => null, 'retryAfter' => null, 'data' => ['complete' => true, 'fingerprints' => [$k => ['sha256' => hash('sha256', 'second')]]]];
+check('with a record the dates are not needed', ["{$k}#replaced-1"], [$sync()[1], $keys()][1]);
+
+// Adopted by name (Step B): no record, and an earlier record is cleared.
+$reset();
+$put($k, 'first');
+$fpSite->element(700, 'team-jpg');
+check('adoption by name writes no record', [700, [null]], [$sync($k)[0], $records()]);
+$upsert->invoke($fpImages, $k, 700, 'abc');
+$upsert->invoke($fpImages, $k, 700);
+check('upsert: a change without a download clears the record', [null], $records());
+
+echo "\nReplaced files — what is left alone, and failures\n";
+
+$reset();
+$put($k, 'first');
+$sync($k);
+$put($k, 'second', $after);
+$ciq->complete = false;
+$ciq->files['1/340/other.jpg'] = ['x', $before, $before];
+$oldCopy('1/340/unlisted.jpg', 700, '2026-01-01 00:00:00');
+[$new, $warning] = $sync($k);
+check('complete false: listed keys are still judged, unlisted left, one warning', [501, AssetRekeyService::REPLACED_WARNING, true], [$new, $warning, in_array('1/340/unlisted.jpg', $keys(), true)]);
+
+$reset();
+$oldCopy('1/340/Team.jpg', 700, '2026-01-01 00:00:00');
+$put($k, 'first');
+$sync();
+check('a key differing only in case is another file', ['1/340/Team.jpg'], $keys());
+
+$long = '1/340/' . str_repeat('é', 245) . '.jpg';
+$reset();
+$put($long, 'first', $after);
+$oldCopy($long, 700, '2026-01-01 00:00:00');
+$sync();
+check('a 255-character key: the set-aside key still fits the column', [255, 255, true], [mb_strlen($long), mb_strlen($keys()[0]), str_ends_with($keys()[0], '#replaced-1')]);
+$reset();
+$put($long . 'x', 'first', $after);
+$oldCopy($long, 700, '2026-01-01 00:00:00');
+$sync();
+check('a 256-character key in the feed is no stored key', [$long], $keys());
+
+$reset();
+$put($k, 'first');
+$sync($k);
+$put($k, 'second', $after);
+$fpSite->downloadFails = true;
+check('a failed download afterwards gives no picture, never the old one', [null, null, ["{$k}#replaced-1"]], [$sync($k)[0], $sync($k)[0], $keys()]);
+$fpSite->downloadFails = false;
+check('and the next good sync brings the new one', 501, $sync($k)[0]);
+
+$reset();
+$put($k, 'first', $after);
+$put($a, 'first', $after);
+$oldCopy($k, 700, '2026-01-01 00:00:00');
+$oldCopy($a, 701, '2026-01-01 00:00:00');
+$fpDb->refuseRow = 1;
+check('one refused write: the one warning, and the rest carry on', [AssetRekeyService::REPLACED_WARNING, [$k, "{$a}#replaced-2"]], [$sync()[1], $keys()]);
+
+$reset();
+$put($k, 'first', $after);
+$oldCopy($k, 700, '2026-01-01 00:00:00');
+$fpDb->writes = [];
+check('dry run: nothing asked, nothing written', [null, [], [], [$k]], [$fpService->setAsideReplaced(true), $ciq->calls, $fpDb->writes, $keys()]);
+$fail = fn (int $status, bool $configured = true) => ['configured' => $configured, 'success' => false, 'status' => $status, 'data' => null, 'error' => null, 'retryAfter' => null];
+$fpService->wait = fn (int $seconds) => null;
+$ciq->answer = $fail(404);
+check('older ContentiQ (404): silent', null, $fpService->setAsideReplaced());
+$ciq->answer = $fail(0, false);
+check('API not configured: silent', null, $fpService->setAsideReplaced());
+$ciq->answer = $fail(500);
+$ciq->calls  = [];
+check('a failed request: asked twice, one warning, nothing changed', [AssetRekeyService::REPLACED_WARNING, 2, [$k]], [$fpService->setAsideReplaced(), count($ciq->calls), $keys()]);
+$ciq->calls = [];
+check('the sidebar asks once, briefly', [AssetRekeyService::REPLACED_WARNING, [[5, 3]]], [$fpService->setAsideReplaced(interactive: true), $ciq->calls]);
+$ciq->answer = ['success' => true, 'status' => 200, 'data' => ['fingerprints' => []]] + $fail(200);
+check('an answer with no complete flag is a warning', AssetRekeyService::REPLACED_WARNING, $fpService->setAsideReplaced());
+$ciq->answer = ['success' => true, 'status' => 200, 'data' => ['complete' => true, 'fingerprints' => [$k => ['sha256' => 'no']]]] + $fail(200);
+check('an entry with no real sha256 changes nothing, and warns', [AssetRekeyService::REPLACED_WARNING, [$k]], [$fpService->setAsideReplaced(), $keys()]);
+$ciq->answer = ['success' => true, 'status' => 200, 'data' => ['complete' => true, 'fingerprints' => []]] + $fail(200);
+check('an empty, complete list is silent', null, $fpService->setAsideReplaced());
+check('replaced warning: the words', 'Couldn’t check ContentiQ for all replaced files, so some may still be the old version. Sync again in a few minutes.', AssetRekeyService::REPLACED_WARNING);
+
+// Code updated, `craft up` not yet run: no record column.
+$reset();
+$fpDb->missing = ['source_sha256', 'rekeyed_key', 'rekeyed_element_id'];
+$put($k, 'first');
+$first = $sync($k)[0];
+check('no new columns yet: imports, then keeps by date, names no column', [500, [500, null]], [$first, $sync($k)]);
+$put($k, 'second', $after);
+$fpSite->now = '2026-12-21 00:00:00';
+check('no new columns yet: a replaced file is still noticed by date', 501, $sync($k)[0]);
+
+echo "\nReplaced files — Unsorted, and elements two rows share\n";
+
+$u = '1/_library/logo.png';
+$reset();
+$put($u, 'first');
+$fpImages->importUnfiled(['key' => $u, 'url' => 'http://127.0.0.1/' . $u, 'filename' => 'logo.png'], true);
+check('unsorted: its download is recorded too (and the second write keeps it)', [hash('sha256', 'first')], $records());
+$put($u, 'second', $after);
+$sync();
+$res = $fpImages->importUnfiled(['key' => $u, 'url' => 'http://127.0.0.1/' . $u, 'filename' => 'logo.png'], true);
+check('unsorted: the row written with the asset, in its transaction, already has the record', hash('sha256', 'second'), $fpDb->inserts[1]['source_sha256'] ?? null);
+check('unsorted: after a set-aside the new file is imported as new, with no extra keys in the result', [501, false, false], [$res['id'], $res['reused'], array_key_exists('sha256', $res)]);
+
+// The old filename-collapse bug: one element, two keys. The older owns it.
+$shared = function (string $replaced) use ($reset, $put, $oldCopy, $fpDb, $syncs, $a, $b, $before, $after): void {
+    $reset();
+    $put($a, 'one', $replaced === $a ? $after : $before);
+    $put($b, 'two', $replaced === $b ? $after : $before);
+    $oldCopy($a, 700, '2026-12-10 12:00:00');
+    \craft\db\Query::$tables[$syncs][] = ['id' => $fpDb->nextRow++, 'element_id' => 700, 'image_key' => $b];
+};
+$shared($a);
+check('shared element, owner replaced: the other key still re-imports as its own', [500, ["{$a}#replaced-1", $b]], [$sync($b)[0], $keys()]);
+$shared($b);
+check('shared element, other key replaced: the owner keeps it', [700, 500, [$a, "{$b}#replaced-2", $b]], [$sync($a)[0], $sync($b)[0], $keys()]);
+
+echo "\nReplaced files — migration and wiring\n";
+
+require_once __DIR__ . '/../src/migrations/m261225_000002_add_source_sha256_to_asset_syncs.php';
+$migration2 = new \matrixcreate\contentiqimporter\migrations\m261225_000002_add_source_sha256_to_asset_syncs();
+$migration2->db = new class {
+    public array $columns = [];
+    public function columnExists($table, $column): bool { return in_array($column, $this->columns, true); }
+};
+$migration2->safeUp();
+$migration2->safeUp();
+check('migration: adds the record column, once', ['source_sha256'], $migration2->added);
+check('migration: a fresh install has it too', true, str_contains(file_get_contents(__DIR__ . '/../src/migrations/Install.php'), "'source_sha256'      => \$this->string(64)->null()"));
+$inOrder = function (string $file, array $needles): bool {
+    $source = file_get_contents(__DIR__ . '/../src/' . $file);
+    $at     = -1;
+
+    foreach ($needles as $needle) {
+        $next = strpos($source, $needle, $at + 1);
+
+        if ($next === false) {
+            return false;
+        }
+
+        $at = $next;
+    }
+
+    return true;
+};
+check('wiring: StageRunJob, after the re-key and before pages and globals are planned', true, $inOrder('jobs/StageRunJob.php', ['assetRekey->run(', "assetRekey->setAsideReplaced((bool)(\$run->options['dryRun']", 'planner->plan(', "'replacedWarning' => \$replacedWarning", 'new ImportPagesJob']));
+check('wiring: the console import', true, $inOrder('console/controllers/ImportController.php', ['assetRekey->run($this->dryRun)', 'assetRekey->setAsideReplaced($this->dryRun)', '_runBatch(']));
+check('wiring: the sidebar sync', true, $inOrder('controllers/CpController.php', ['assetRekey->run(interactive: true)', 'assetRekey->setAsideReplaced(interactive: true)', 'imports->importPage($data, dryRun: false)', "\$result['warnings'][] = \$replacedWarning"]));
+check('wiring: the report, on both screens', [true, true, true], [
+    str_contains(file_get_contents(__DIR__ . '/../src/templates/_cp/sync-result.twig'), '{{ run.result.replacedWarning }}'),
+    $inOrder('controllers/CpController.php', ["'replacedWarning' => \$run->state['replacedWarning']"]),
+    str_contains(file_get_contents(__DIR__ . '/../src/console/controllers/SyncController.php'), "stdout(\$run->state['replacedWarning']"),
+]);
+
+echo "\nReplaced files — adoption by name\n";
+
+$reset();
+$put($k, 'new');
+$fpSite->element(700, 'team-jpg', '2026-11-01 00:00:00');
+$first = $sync($k)[0];
+check('a same-named file older than ContentiQ’s is not adopted, and sync 2 changes nothing', [500, 500, 1, [$k]], [$first, $sync($k)[0], $fpSite->saved, $keys()]);
+
+foreach (['bytes_since' => [$after, $before], 'key_since' => [$before, $after]] as $field => [$bytesSince, $keySince]) {
+    $reset();
+    $put($k, 'new', $bytesSince, $keySince);
+    $fpSite->element(700, 'team-jpg');
+    check("adoption: older than {$field} alone is enough to refuse", 500, $sync($k)[0]);
+}
+
+$reset();
+$put($k, 'first');
+$sync($k);
+\craft\db\Query::$tables[$syncs] = [];
+check('an importer-made asset with no row is adopted, and sync 2 changes nothing', [500, 500, 1], [$sync($k)[0], $sync($k)[0], $fpSite->saved]);
+
+$old = function () use ($reset, $fpSite): void {
+    $reset();
+    $fpSite->element(700, 'team-jpg', '2026-11-01 00:00:00');
+};
+$old();
+check('no entry for the key: adopted', [700, 0], [$sync($k)[0], $fpSite->saved]);
+foreach (['404' => $fail(404), 'a failed fetch' => $fail(500), 'an API not configured' => $fail(0, false)] as $case => $answer404) {
+    $old();
+    $put($k, 'new', $after, $after);
+    $ciq->answer = $answer404;
+    check("{$case}: adopted", [700, 0], [$sync($k)[0], $fpSite->saved]);
+}
+$old();
+$ciq->answer = ['success' => true, 'status' => 200, 'data' => ['complete' => true, 'fingerprints' => [$k => ['sha256' => hash('sha256', 'x'), 'bytes_since' => 'soon', 'key_since' => $after]]]] + $fail(200);
+check('an entry with an unreadable date: adopted', 700, $sync($k)[0]);
+$old();
+$put($k, 'new', $after, $after);
+check('no key: adopted', 700, $fpImages->importFromField(['url' => 'http://127.0.0.1/' . $k, 'filename' => 'team.jpg'])['id']);
+check('a dry run: adopted, and nothing asked', [700, []], [$fpImages->importFromField(['key' => $k, 'url' => 'http://127.0.0.1/' . $k, 'filename' => 'team.jpg'], true)['id'], $ciq->calls]);
+
+// A page job in a process that never ran the pass.
+$old();
+$put($k, 'new', $after, $after);
+$other = '1/340/hero.jpg';
+$put($other, 'hero', $after, $after);
+$fpSite->element(701, 'hero-jpg', '2026-11-01 00:00:00');
+check('none loaded: asked once, briefly, and judged by it', [500, 501, [[5, 3]]], [$pageImage($k), $pageImage($other), $ciq->calls]);
+$old();
+$fpSite->element(701, 'hero-jpg', '2026-11-01 00:00:00');
+$ciq->answer = $fail(500);
+check('none loaded and the request fails: adopted, not asked again', [700, 701, 1], [$pageImage($k), $pageImage($other), count($ciq->calls)]);
+
+// The loaded list never outlives a pass, a reset or a page batch.
+$old();
+$sync();
+$put($k, 'new', $after, $after);
+$fpImages->reset();
+$setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $pageFolder, '_allowPrivateAssetUrls' => true, '_privateUrlBypassLogged' => true]);
+check('reset() drops the loaded list', 500, $pageImage($k));
+$old();
+$sync();
+$put($k, 'new', $after, $after);
+$fpService->setAsideReplaced(true);
+check('the next pass drops it too, even a dry run', 500, $pageImage($k));
+
+// The flat base folder a sitemap site used before.
+$legacy = function (string $created) use ($reset, $put, $fpSite, $setPrivate, $fpImages, $sync, $k, $after): array {
+    $reset();
+    $put($k, 'new', $after, $after);
+    $fpSite->element(700, 'team-jpg', $created, 30);
+    $setPrivate($fpImages, ['_relocate' => true, '_legacyFolderPath' => 'contentiq']);
+    $first = $sync($k)[0];
+
+    return [$first, $sync($k)[0], $fpSite->saved, \craft\elements\Asset::$store[700]->folderId];
+};
+check('legacy folder: an older file is not adopted, and stays put', [500, 500, 1, 30], $legacy('2026-11-01 00:00:00'));
+check('legacy folder: a newer one is adopted and filed', [700, 700, 0, 10], $legacy('2026-12-21 00:00:00'));
+$setPrivate($fpImages, ['_relocate' => false, '_legacyFolderPath' => null]);
+
+check('mayAdopt: exactly both dates is enough, no date is not', [true, false], [
+    AssetFingerprint::mayAdopt(new DateTime($after), ['bytes_since' => $after, 'key_since' => $after]),
+    AssetFingerprint::mayAdopt(null, ['bytes_since' => $before, 'key_since' => $before]),
+]);
+
+echo "\nReplaced files — gallery folders\n";
+
+$g = '1/340/a-long-gallery-name.jpg';
+// One sync of a page whose gallery (folder 40) holds the file at $key.
+$page = function (string $key, bool $gallery = true, bool $dryRun = false) use ($fpService, $fpImages): array {
+    $fpService->run($dryRun);
+    $fpService->setAsideReplaced($dryRun);
+    $fpImages->setProtectedFolderIds([]);
+    $fpImages->setGalleryFolderIds($gallery ? [40] : []);
+    $fpImages->importFromField(['key' => $key, 'url' => 'http://127.0.0.1/' . $key, 'filename' => basename($key)], $dryRun, folderPathOverride: 'contentiq/page/gallery');
+    $fpImages->setProtectedFolderIds($gallery ? [40] : []);
+
+    return $fpImages->moveReplacedFromProtectedFolders($dryRun);
+};
+$in = fn (int $folder) => array_values(array_keys(array_filter(\craft\elements\Asset::$store, fn ($a) => $a->folderId === $folder)));
+$replaced = function (string $key, int $times = 1, bool $gallery = true) use ($reset, $put, $page, $after): array {
+    $reset();
+    $put($key, 'v0');
+    $page($key, $gallery);
+    $warnings = [];
+
+    for ($i = 1; $i <= $times; $i++) {
+        $put($key, "v{$i}", $after);
+        $warnings = array_merge($warnings, $page($key, $gallery));
+    }
+
+    return $warnings;
+};
+
+$warnings = $replaced($g);
+check('one replacement: the gallery shows the new file only, the old one is in Replaced', [[501], [500], 'contentiq/page/gallery/Replaced', []], [$in(40), $in(41), $fpFolders->paths[41] ?? null, $warnings]);
+$warnings = $replaced($g, 2);
+check('two replacements: both old copies in Replaced, though they share a name', [[502], [500, 501], []], [$in(40), $in(41), $warnings]);
+$page($g);
+check('a later sync moves nothing back, and makes no Replaced inside Replaced', [[502], [500, 501], 4], [$in(40), $in(41), count($fpFolders->paths)]);
+$replaced($g, 1, false);
+check('an ordinary folder keeps the old copy where it is', [[500, 501], false], [$in(40), isset($fpFolders->paths[41])]);
+
+$long = '1/' . str_repeat('a', 243) . '/pic.jpg';
+$replaced($long);
+check('a long key, shortened when set aside, is still matched', [[501], [500]], [$in(40), $in(41)]);
+
+$replaced($g, 1, false);
+$fpService->setAsideReplaced();
+check('the start-of-sync pass moves nothing by itself', [500, 501], $in(40));
+$fpImages->setProtectedFolderIds([40]);
+check('dry run: nothing moves', [[], [500, 501]], [$fpImages->moveReplacedFromProtectedFolders(true), $in(40)]);
+
+$fpSite->moveFails = true;
+$fpSite->element(702, 'x', '2026-01-01 00:00:00', 40);
+\craft\db\Query::$tables[$syncs][] = ['id' => 90, 'element_id' => 702, 'image_key' => "{$g}#replaced-90"];
+check('failed moves: one warning for the page', ['Couldn’t move an old file to its Replaced folder, so a gallery may show both the old and new versions.'], $fpImages->moveReplacedFromProtectedFolders(false));
+
+$reset();
+$put($g, 'v0');
+$page($g);
+$put($g, 'v1', $after);
+$fpSite->downloadFails = true;
+$page($g);
+check('a failed download leaves the gallery’s old picture', [[500], false], [$in(40), isset($fpFolders->paths[41])]);
+
+$replaced($g, 1, false);
+\craft\db\Query::$tables[$syncs][] = ['id' => 91, 'element_id' => 500, 'image_key' => '1/340/other.jpg'];
+$fpImages->setProtectedFolderIds([40]);
+$fpImages->moveReplacedFromProtectedFolders(false);
+check('an element that also holds a current row never moves', [500, 501], $in(40));
+
+$replaced($g, 1, false);
+\craft\db\Query::$tables['{{%assets}}'][1]['folderId'] = 10;
+// Another file of the gallery's, so the folder does hold a current row.
+$fpSite->element(703, 'other-jpg', null, 40);
+\craft\db\Query::$tables[$syncs][] = ['id' => 92, 'element_id' => 703, 'image_key' => '1/340/other.jpg'];
+$fpImages->setProtectedFolderIds([40]);
+$fpImages->moveReplacedFromProtectedFolders(false);
+check('the current copy is elsewhere: the old one stays', [40, false], [\craft\elements\Asset::$store[500]->folderId, isset($fpFolders->paths[41])]);
+
+$replaced($g, 1, false);
+\craft\db\Query::$tables['{{%elements}}'][1]['dateDeleted'] = '2026-12-22 00:00:00';
+$fpImages->setProtectedFolderIds([40]);
+$fpImages->moveReplacedFromProtectedFolders(false);
+check('the current copy is in the trash: the old one stays', false, isset($fpFolders->paths[41]));
+
+check('wiring: each page batch drops the loaded list', true, $inOrder('jobs/ImportPagesJob.php', ['function beforeBatch(', 'imports->beginRun();', 'assetRekey->forgetFingerprints();', 'loadRun(']));
+check('wiring: the sidebar shows both warnings under Notes, and stores only ContentiQ’s', true, $inOrder('controllers/CpController.php', ["'notes'      => \$notes,", 'WidgetSyncGuard::shownNotes($result[\'warnings\'] ?? [], $notes)', "'notes' => \$shownNotes"]));
+
+echo "\nReplaced files — a locked page’s gallery\n";
+
+$lockedImports = new \matrixcreate\contentiqimporter\services\ImportService();
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = (object)['api' => $ciq, 'assetRekey' => $fpService, 'images' => $fpImages];
+$lockedData = [
+    'document' => ['path' => ['About']],
+    'assets'   => [['key' => $g, 'url' => 'http://127.0.0.1/' . $g, 'filename' => basename($g), 'folder' => 'Team']],
+    'blocks'   => [['type' => 'image_gallery', 'fields' => ['source' => 'folder', 'folder' => 'Team']]],
+];
+// A gallery block in Craft, its values as stored.
+$galleryBlock = function (string|object $folder, int $owner = 90, string $source = 'folders'): object {
+    // Page 90 is a live page; a test says what any other owner is.
+    if ($owner === 90) {
+        \craft\db\Query::$tables['{{%elements}}'][] = ['id' => 90, 'draftId' => null, 'revisionId' => null, 'dateDeleted' => null];
+    }
+
+    return new class($folder, $owner, $source) {
+    public string $type = 'imageGallery';
+    public bool $enabled = true;
+
+    public function __construct(private string|object $folder, private int $owner, private string $source) {}
+
+    public function getBehavior(string $name): object
+    {
+        return (object)['imageSource' => $this->source, 'assetFolder' => $this->folder];
+    }
+
+    public function getPrimaryOwnerId(): int
+    {
+        return $this->owner;
+    }
+};
+};
+// The locked page's entry, showing those blocks.
+$entryShowing = fn (array $blocks, bool $fails = false) => new class($blocks, $fails) extends \craft\elements\Entry {
+    public function __construct(private array $shown, private bool $fails)
+    {
+        $this->id = 90;
+    }
+
+    public function getFieldLayout(): object
+    {
+        return new class {
+            public function getFieldByHandle(string $handle): ?object { return $handle === 'contentBlocks' ? new stdClass() : null; }
+        };
+    }
+
+    public function getFieldValue(string $handle): object
+    {
+        if ($this->fails) {
+            throw new RuntimeException('no such field');
+        }
+
+        return new class($this->shown) {
+            private string $type = '';
+            private bool $anyStatus = false;
+
+            public function __construct(private array $blocks) {}
+
+            public function status($status): static
+            {
+                $this->anyStatus = $status === null;
+
+                return $this;
+            }
+
+            public function type(string $type): static
+            {
+                $this->type = $type;
+
+                return $this;
+            }
+
+            public function all(): array { return array_values(array_filter($this->blocks, fn ($b) => $b->type === $this->type && ($this->anyStatus || $b->enabled))); }
+        };
+    }
+};
+$lockedSync = function (array $data, array $shown = [], bool $dryRun = false, ?\craft\elements\Entry $entry = null) use ($fpService, $fpImages, $lockedImports, $entryShowing): array {
+    $fpService->run($dryRun);
+    $fpService->setAsideReplaced($dryRun);
+    $fpImages->forgetLockedGalleries();
+
+    return $lockedImports->importPageAssetsOnly($data, $dryRun, $entry ?? $entryShowing($shown));
+};
+// The same page unlocked: its files, then the moves, as importPage() does them.
+$unlockedSync = function (array $data) use ($fpService, $fpImages, $lockedImports): array {
+    $fpService->run();
+    $fpService->setAsideReplaced();
+    $fpImages->forgetLockedGalleries();
+    $config  = callPrivate($lockedImports, '_getConfig');
+    $targets = callPrivate($lockedImports, '_preparePageAssetTargets', [$data, $config, false]);
+    callPrivate($lockedImports, '_setGalleryFolders', [$data, $targets]);
+    callPrivate($lockedImports, '_importPageAssets', [$data, $targets, false]);
+    $fpImages->setProtectedFolderIds(callPrivate($lockedImports, '_resolveProtectedGalleryFolderIds', [$data['blocks'], $targets['pageFolder'], $targets['isSitemap'], false]));
+
+    return $fpImages->moveReplacedFromProtectedFolders(false);
+};
+$folderUid = function (int $id): string {
+    \craft\db\Query::$tables['{{%volumefolders}}'][] = ['id' => $id, 'uid' => "uid-{$id}"];
+
+    return "uid-{$id}";
+};
+$folderOf = fn (int $assetId) => \craft\elements\Asset::$store[$assetId]->folderId;
+// The page synced once while unlocked, so its gallery holds the file.
+$seed = function (array $data) use ($reset, $put, $unlockedSync, $folderOf, $g): int {
+    $reset();
+    $put($g, 'v0');
+    $unlockedSync($data);
+
+    return $folderOf(500);
+};
+$heldOne = '1 file wasn’t added because this page is locked. Unlock it and sync to add it.';
+
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$fpDb->tables = [];
+$out = $lockedSync($lockedData);
+check('locked page: a replaced picture leaves its gallery exactly as it was, and is reported', [[500], 1, [$heldOne]], [$in($gallery), count(\craft\elements\Asset::$store), $out['warnings']]);
+check('... and is in no count', [[0, 0, 0, 0], 1], [array_values($out['pageAssets']), $out['held']]);
+check('locked page: nothing but the set-aside rows is written', ['{{%contentiq_asset_syncs}}'], array_keys($fpDb->tables));
+$unlockedSync($lockedData);
+check('... and unlocked, it catches up: the new picture, the old one in Replaced', [[501], $fpFolders->paths[$gallery] . '/Replaced'], [$in($gallery), $fpFolders->paths[$folderOf(500)] ?? null]);
+
+$gallery = $seed($lockedData);
+$out = $lockedSync($lockedData);
+check('locked page, unchanged: the file already there is reused, and nothing is reported', [[500], 1, []], [$in($gallery), $out['pageAssets']['reused'], $out['warnings']]);
+
+// ContentiQ removed the gallery since: Craft still shows the folder.
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$out = $lockedSync(['blocks' => []] + $lockedData, [$galleryBlock($folderUid($gallery))]);
+check('the export has no gallery but the entry does: the folder is as it was', [[500], [$heldOne]], [$in($gallery), $out['warnings']]);
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$lockedSync(['blocks' => []] + $lockedData, [$galleryBlock(new \craft\models\VolumeFolder($gallery, 1))]);
+check('... the same when the field gives a folder object', [500], $in($gallery));
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$out = $lockedSync(['blocks' => []] + $lockedData, [$galleryBlock($folderUid($gallery), source: 'images')]);
+check('a gallery of picked images freezes no folder', [2, []], [count($in($gallery)), $out['warnings']]);
+
+// Moved out of the gallery folder in ContentiQ.
+$movedOut = $lockedData;
+unset($movedOut['assets'][0]['folder']);
+$gallery = $seed($lockedData);
+$out = $lockedSync($movedOut, [$galleryBlock($folderUid($gallery))]);
+check('a file moved out of the gallery in ContentiQ stays in it', [[500], [0, 1, 0, 0], []], [$in($gallery), array_values($out['pageAssets']), $out['warnings']]);
+$unlockedSync(['blocks' => []] + $movedOut);
+check('... and moves once unlocked', [], $in($gallery));
+
+// Replaced and moved out, the new copy fetched by another page.
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$fpService->setAsideReplaced();
+$fpSite->element(600, 'shared-jpg', null, 10);
+\craft\db\Query::$tables[$syncs][] = ['id' => 80, 'element_id' => 600, 'image_key' => $g, 'source_sha256' => hash('sha256', 'v1')];
+$lockedSync($movedOut);
+check('locked page, the current copy elsewhere: the gallery keeps the old one', [500], $in($gallery));
+$fpImages->setProtectedFolderIds([$gallery]);
+$fpImages->setListedPlaces([$g => [$gallery]]);
+$fpImages->moveReplacedFromProtectedFolders(false);
+check('listed in this very folder, the current copy elsewhere: stays', [500], $in($gallery));
+$fpImages->setListedPlaces([$g => [10]]);
+$fpImages->moveReplacedFromProtectedFolders(false);
+check('listed elsewhere, the current copy there: the old one leaves the gallery', [], $in($gallery));
+
+// A new file for the gallery, listed twice.
+$added = $lockedData;
+$extra = '1/340/new.jpg';
+$added['assets'][]        = ['key' => $extra, 'url' => 'http://127.0.0.1/' . $extra, 'filename' => 'new.jpg', 'folder' => 'Team'];
+$added['linked_assets'][] = ['key' => $extra, 'url' => 'http://127.0.0.1/' . $extra, 'filename' => 'new.jpg', 'mime' => 'image/jpeg'];
+$gallery = $seed($lockedData);
+$put($extra, 'new');
+$second = '1/340/second.jpg';
+$put($second, 'second');
+$added['assets'][] = ['key' => $second, 'url' => 'http://127.0.0.1/' . $second, 'filename' => 'second.jpg', 'folder' => 'Team'];
+unset($added['linked_assets']);
+$out = $lockedSync($added);
+check('new files aren’t added to a locked page’s gallery', [[500], 1, ['2 files weren’t added because this page is locked. Unlock it and sync to add them.']], [$in($gallery), $fpSite->saved, $out['warnings']]);
+
+// The gallery shows the page's own folder.
+$flatData = ['document' => ['path' => ['About']], 'blocks' => [], 'assets' => [['key' => $g, 'url' => 'http://127.0.0.1/' . $g, 'filename' => basename($g)]]];
+$pageId = $seed($flatData);
+$put($extra, 'new');
+$linked = $flatData;
+$linked['assets'][]      = ['key' => $extra, 'url' => 'http://127.0.0.1/' . $extra, 'filename' => 'new.jpg'];
+$linked['linked_assets'] = [['key' => $extra, 'url' => 'http://127.0.0.1/' . $extra, 'filename' => 'new.jpg', 'mime' => 'image/jpeg']];
+$out = $lockedSync($linked, [$galleryBlock($folderUid($pageId))]);
+check('the gallery folder is the page’s own: nothing enters, and a file listed twice counts once', [[500], 1, [$heldOne]], [$in($pageId), $fpSite->saved, $out['warnings']]);
+
+// Everything that isn't a gallery's is filed and counted as before.
+$mixed = $lockedData;
+$other = '1/340/other.jpg';
+$doc   = '1/340/guide.pdf';
+$mixed['assets'][] = ['key' => $other, 'url' => 'http://127.0.0.1/' . $other, 'filename' => 'other.jpg', 'folder' => 'Spare'];
+$mixed['files']    = [['key' => $doc, 'url' => 'http://127.0.0.1/' . $doc, 'filename' => 'guide.pdf']];
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$put($other, 'other');
+$put($doc, 'pdf');
+$out = $lockedSync($mixed, [$galleryBlock($folderUid($gallery))]);
+check('files outside the gallery folders are still filed and counted', [[500], 1, 1, [$heldOne]], [$in($gallery), $out['pageAssets']['created'], $out['pageFiles']['created'], $out['warnings']]);
+
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$fpDb->writes = [];
+$out = $lockedSync($added, [], true);
+check('dry run: nothing written, the gallery as it was, new files reported and not counted', [[500], [], 0, true], [$in($gallery), $fpDb->writes, $out['pageAssets']['created'], str_contains(implode(' ', $out['warnings']), 'files weren’t added')]);
+
+// The entry's galleries can't be read.
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$put($doc, 'pdf');
+$out = $lockedSync(['files' => $mixed['files']] + $added, entry: $entryShowing([], true));
+check('galleries unreadable: none of the page’s images are filed, its documents are', [[500], 0, 1, ['This locked page’s images weren’t added because its galleries couldn’t be checked. Sync again to add them.']], [$in($gallery), $out['pageAssets']['created'], $out['pageFiles']['created'], $out['warnings']]);
+
+// Another page fetched the new copy while this one was locked; now unlocked.
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$fpService->setAsideReplaced();
+$fpFolders->paths[50] = 'contentiq/other';
+$fpSite->element(600, 'a-long-gallery-name-jpg', null, 50);
+\craft\db\Query::$tables[$syncs][] = ['id' => 80, 'element_id' => 600, 'image_key' => $g, 'source_sha256' => hash('sha256', 'v1')];
+$warnings = $unlockedSync($lockedData);
+check('unlocked after another page fetched the copy: it comes in though the names clash, the old one leaves', [[600], $fpFolders->paths[$gallery] . '/Replaced', []], [$in($gallery), $fpFolders->paths[$folderOf(500)] ?? null, $warnings]);
+
+echo "\nReplaced files — a refused file in a gallery folder\n";
+
+echo "\nReplaced files — moved out of the gallery folder, and replaced\n";
+
+// The page's own file list and gallery block, unlocked.
+$movedOut = function (bool $downloadFails = false) use ($seed, $put, $fpSite, $unlockedSync, $lockedData, $g, $after): int {
+    $gallery = $seed($lockedData);
+    $put($g, 'v1', $after);
+    $fpSite->downloadFails = $downloadFails;
+    $data = $lockedData;
+    unset($data['assets'][0]['folder']);
+    $unlockedSync($data);
+
+    return $gallery;
+};
+$gallery = $movedOut();
+check('replaced and moved out of the folder: the old copy leaves the gallery', [[], 'contentiq/about/team/Replaced'], [$in($gallery), $fpFolders->paths[$folderOf(500)] ?? null]);
+$gallery = $movedOut(true);
+check('... but not before the new copy exists', [500], $in($gallery));
+
+// Two set-aside copies of one very long key, and no current copy.
+$long = '1/' . str_repeat('a', 243) . '/pic.jpg';
+$reset();
+foreach ([700, 701] as $id) {
+    $rowId = $fpDb->nextRow++;
+    $fpSite->element($id, "pic-{$id}", null, 40);
+    \craft\db\Query::$tables[$syncs][] = ['id' => $rowId, 'element_id' => $id, 'image_key' => AssetFingerprint::asideKey($long, $rowId)];
+}
+$fpImages->setProtectedFolderIds([40]);
+$fpImages->setListedPlaces([$long => [10]]);
+$fpImages->moveReplacedFromProtectedFolders(false);
+check('two set-aside copies of a very long key, no current one: nothing moves', [700, 701], $in(40));
+$fpImages->setListedPlaces([]);
+
+// The locked-page run prepared its own page folder: back to folder 10.
+$setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $pageFolder, '_relocate' => false, '_legacyFolderPath' => null]);
+
+// One sync of a gallery page whose file list holds $key (folder 40).
+$refusedSync = function (bool $downloadFails = false) use ($page, $fpSite, $g): array {
+    $fpSite->downloadFails = $downloadFails;
+
+    return $page($g);
+};
+$oldFile = function (int $folderId = 40) use ($reset, $put, $fpSite, $g, $after): void {
+    $reset();
+    $put($g, 'new', $after, $after);
+    $fpSite->element(700, basename($g) === 'a-long-gallery-name.jpg' ? 'a-long-gallery-name-jpg' : basename($g), '2026-11-01 00:00:00', $folderId);
+};
+$rowsFor = fn (int $elementId) => array_values(array_column(array_filter(\craft\db\Query::$tables[$syncs], fn ($row) => $row['element_id'] === $elementId), 'image_key'));
+$oldFile();
+$warnings = $refusedSync();
+check('refused and in the gallery folder: moved to Replaced once the new copy is there', [[500], 'contentiq/page/gallery/Replaced', []], [$in(40), $fpFolders->paths[\craft\elements\Asset::$store[700]->folderId] ?? null, $warnings]);
+check('refused: its row is a set-aside row under the row’s own id', ["{$g}#replaced-1"], $rowsFor(700));
+$oldFile();
+$refusedSync(true);
+check('refused, and the download fails: it stays, with its row', [[700], ["{$g}#replaced-1"]], [$in(40), $rowsFor(700)]);
+$refusedSync(true);
+check('... a second failed sync writes no second row', ["{$g}#replaced-1"], $rowsFor(700));
+$refusedSync();
+check('... and the next good one moves it, with nothing held in memory', [[500], ["{$g}#replaced-1"], 1], [$in(40), $rowsFor(700), $fpSite->saved]);
+$oldFile();
+$fpSite->moveFails = true;
+$refusedSync();
+$fpSite->moveFails = false;
+$refusedSync();
+check('refused, and the move fails: tried again on the next sync', [500], $in(40));
+$oldFile();
+$refusedSync(true);
+$fpService->run();
+check('the row is left alone by the other readers', [null, ["{$g}#replaced-1"]], [$fpService->setAsideReplaced(), $rowsFor(700)]);
+
+$oldFile(10);
+$put($g, 'new', $after, $after);
+$fpImages->setProtectedFolderIds([]);
+$fpImages->setGalleryFolderIds([40]);
+$fpImages->importFromField(['key' => $g, 'url' => 'http://127.0.0.1/' . $g, 'filename' => basename($g)]);
+check('refused outside a gallery folder: no row', [], $rowsFor(700));
+$oldFile();
+$fpImages->setGalleryFolderIds([40]);
+$fpImages->importFromField(['key' => $g, 'url' => 'http://127.0.0.1/' . $g, 'filename' => basename($g)], true, folderPathOverride: 'contentiq/page/gallery');
+check('refused: nothing on a dry run', [], $rowsFor(700));
+
+// The rename to the set-aside key fails: the insert goes with it.
+$oldFile();
+$fpDb->refuseRow = 1;
+$refusedSync();
+check('refusal row: a failed rename leaves no passing key, and the import carries on', [[$g], [], [700, 500]], [$keys(), $rowsFor(700), $in(40)]);
+
+// A set-aside key is told by its ending, whatever number it carries: a long key
+// is shortened, so another of its copies would rebuild to match it.
+$longKey = '1/' . str_repeat('a', 243) . '/pic.jpg';
+check('a long key’s copies are never each other’s current one', [], AssetFingerprint::replacedElementIds([
+    ['id' => 1, 'element_id' => 700, 'image_key' => AssetFingerprint::asideKey($longKey, 1)],
+    ['id' => 2, 'element_id' => 701, 'image_key' => AssetFingerprint::asideKey($longKey, 9)],
+]));
+
+echo "\nReplaced files — one failed move does not stop the rest\n";
+
+$two = function () use ($reset, $fpSite, $fpDb, $fpFolders, $syncs): void {
+    $reset();
+
+    foreach ([['a.jpg', 700, 701], ['b.jpg', 702, 703]] as [$name, $old, $current]) {
+        $fpSite->element($old, $name, null, 40);
+        $fpSite->element($current, "{$name}-new", null, 40);
+        $rowId = $fpDb->nextRow++;
+        \craft\db\Query::$tables[$syncs][] = ['id' => $rowId, 'element_id' => $old, 'image_key' => "1/340/{$name}#replaced-{$rowId}"];
+        \craft\db\Query::$tables[$syncs][] = ['id' => $fpDb->nextRow++, 'element_id' => $current, 'image_key' => "1/340/{$name}"];
+    }
+};
+$two();
+$fpSite->moveThrows = 700;
+$fpImages->setProtectedFolderIds([40]);
+$warnings = $fpImages->moveReplacedFromProtectedFolders(false);
+check('one asset throws: the other still moves, one warning', [[700, 701, 703], 1], [$in(40), count($warnings)]);
+$fpSite->moveThrows = 0;
+
+echo "\nReplaced files — a gallery picture a block also uses\n";
+
+// The gallery's file list holds another picture; the shared one comes by a block.
+$s = '1/340/shared.jpg';
+$sharedSync = function (bool $gallery = true) use ($fpService, $fpImages, $s): void {
+    $fpService->run();
+    $fpService->setAsideReplaced();
+    $fpImages->setProtectedFolderIds($gallery ? [40] : []);
+    $fpImages->importFromField(['key' => $s, 'url' => 'http://127.0.0.1/' . $s, 'filename' => 'shared.jpg']);
+    $fpImages->moveReplacedFromProtectedFolders(false);
+};
+$inGallery = function () use ($reset, $put, $fpSite, $fpDb, $syncs, $s): void {
+    $reset();
+    $put($s, 'v0');
+    $fpSite->element(700, 'shared-jpg', '2026-12-10 12:00:00', 40);
+    \craft\db\Query::$tables[$syncs][] = ['id' => $fpDb->nextRow++, 'element_id' => 700, 'image_key' => $s, 'source_sha256' => hash('sha256', 'v0')];
+};
+$inGallery();
+$sharedSync();
+check('shared, never replaced: the gallery’s copy is used and nothing moves', [[700], 0, false], [$in(40), $fpSite->saved, isset($fpFolders->paths[41])]);
+$put($s, 'v1', $after);
+$sharedSync();
+check('shared, replaced once: the new copy goes into the gallery folder, the old into Replaced', [[500], [700], []], [$in(40), $in(41), $in(10)]);
+$sharedSync();
+check('... and the next sync leaves it there', [[500], 1], [$in(40), $fpSite->saved]);
+$put($s, 'v2', $after);
+$sharedSync();
+check('shared, replaced twice: the same again', [[501], [700, 500], []], [$in(40), $in(41), $in(10)]);
+
+$inGallery();
+$put($s, 'v1', $after);
+$fpSite->downloadFails = true;
+$sharedSync();
+check('shared, download fails: the gallery keeps the old picture', [700], $in(40));
+$fpSite->downloadFails = false;
+$sharedSync();
+check('... and the next sync swaps it', [[500], [700]], [$in(40), $in(41)]);
+
+$inGallery();
+$put($s, 'v1', $after);
+$sharedSync(false);
+check('replaced, on a page with no such gallery: the new copy goes to the page’s folder', [[500], [700]], [$in(10), $in(40)]);
+
+$reset();
+$put($s, 'v0');
+$put('1/340/other.jpg', 'x');
+$sharedSync();
+check('a picture never imported before goes to the page’s folder', [[500], []], [$in(10), $in(40)]);
+
+$reset();
+$put($s, 'v1', $after);
+$fpSite->element(700, 'x-jpg', '2026-01-01 00:00:00', 10);
+\craft\db\Query::$tables[$syncs][] = ['id' => 94, 'element_id' => 700, 'image_key' => "{$s}#replaced-94"];
+$sharedSync();
+check('set-aside copy outside the gallery folders: the new one is not redirected', [[700, 500], []], [$in(10), $in(40)]);
+
+// Only the picture that was replaced is redirected, and only a block's.
+$inGallery();
+\craft\db\Query::$tables[$syncs][0]['image_key'] = '1/340/other.jpg#replaced-1';
+$sharedSync();
+check('another key’s set-aside copy in the gallery redirects nothing', [[500], [700]], [$in(10), $in(40)]);
+
+foreach (['a file-list item with its own folder' => ['folderPathOverride' => 'contentiq/page/other'], 'a linked file' => ['keepInPlace' => true]] as $case => $arguments) {
+    $inGallery();
+    $put($s, 'v1', $after);
+    $fpService->setAsideReplaced();
+    $fpImages->setProtectedFolderIds([40]);
+    $fpImages->importFromField(['key' => $s, 'url' => 'http://127.0.0.1/' . $s, 'filename' => 'shared.jpg'], ...$arguments);
+    check("{$case} is never redirected into the gallery", [700], $in(40));
+}
+
+// Another page fetched the new copy first: it is in that page's folder.
+$fetched = function (string $name = 'shared-jpg') use ($inGallery, $put, $fpSite, $fpFolders, $fpDb, $fpService, $syncs, $s, $after): void {
+    $inGallery();
+    $put($s, 'v1', $after);
+    $fpService->setAsideReplaced();
+    $fpFolders->paths[50] = 'contentiq/other';
+    $fpSite->element(600, $name, null, 50);
+    \craft\db\Query::$tables[$syncs][] = ['id' => 80, 'element_id' => 600, 'image_key' => $s, 'source_sha256' => hash('sha256', 'v1')];
+};
+$setPrivate($fpImages, ['_relocate' => true]);
+$fetched();
+$sharedSync();
+check('fetched by another page first: moved into the gallery, not the page’s folder, though the names clash', [[600], [700], [], 0], [$in(40), $in((int)array_search('contentiq/page/gallery/Replaced', $fpFolders->paths, true)), $in(10), $fpSite->saved]);
+$sharedSync();
+check('... and stays there', [600], $in(40));
+$fetched();
+$fpService->setAsideReplaced();
+$sharedSync(false);
+check('the same on a page with no such gallery: moved to its own folder, as before', [[600], [700]], [$in(10), $in(40)]);
+$inGallery();
+$fpSite->element(600, 'x-jpg', null, 50);
+\craft\db\Query::$tables[$syncs] = [['id' => 80, 'element_id' => 600, 'image_key' => $s, 'source_sha256' => hash('sha256', 'v0')]];
+$sharedSync();
+check('a picture that was not replaced moves to the page’s folder, as today', [[600], [700]], [$in(10), $in(40)]);
+// The current copy sits in ANOTHER page's gallery folder: R9 knows only this page's.
+$fetched();
+$fpFolders->paths[50] = 'contentiq/other/gallery';
+$sharedSync();
+check('from another page’s gallery folder: comes to the gallery that showed the old one', [[600], []], [$in(40), $in(50)]);
+$setPrivate($fpImages, ['_relocate' => false]);
+
+// Documents are never redirected: no gallery shows one.
+$inGallery();
+$doc = '1/340/guide.pdf';
+$put($doc, 'pdf', $after);
+\craft\db\Query::$tables[$syncs][0]['image_key'] = "{$doc}#replaced-1";
+$setPrivate($fpImages, ['_documentVolume' => new \craft\models\Volume(1), '_documentFolder' => $pageFolder]);
+$fpImages->setProtectedFolderIds([40]);
+$fpImages->importFile(['key' => $doc, 'url' => 'http://127.0.0.1/' . $doc, 'filename' => 'guide.pdf']);
+check('a document is never redirected into a gallery folder', [[500], [700]], [$in(10), $in(40)]);
+
+echo "\nLocked pages’ galleries — another page’s sync\n";
+
+// Folder 40 is shown by page 90's gallery; a shared picture sits in it.
+$lockedElsewhere = function (?int $locked = 1) use ($reset, $put, $fpSite, $fpDb, $syncs, $galleryBlock, $folderUid, $s): void {
+    $reset();
+    $put($s, 'v0');
+    $fpSite->element(700, 'shared-jpg', '2026-12-10 12:00:00', 40);
+    \craft\db\Query::$tables[$syncs][] = ['id' => $fpDb->nextRow++, 'element_id' => 700, 'image_key' => $s, 'source_sha256' => hash('sha256', 'v0')];
+    \craft\elements\Entry::$blocks = [$galleryBlock($folderUid(40))];
+
+    if ($locked !== null) {
+        \craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [['element_id' => 90, 'locked' => $locked]];
+    }
+};
+$shared = ['key' => $s, 'url' => 'http://127.0.0.1/' . $s, 'filename' => 'shared.jpg'];
+$setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $pageFolder, '_relocate' => true, '_legacyFolderPath' => null]);
+$fpImages->setProtectedFolderIds([]);
+$fpImages->setGalleryFolderIds([]);
+
+$lockedElsewhere();
+$result = $fpImages->importFromField($shared);
+check('another page’s block: the picture stays in the locked gallery, and the block gets it', [700, false, 40], [$result['id'], $result['relocated'], $folderOf(700)]);
+$fpFolders->paths[50] = 'contentiq/other';
+$fpImages->importFromField($shared, folderPathOverride: 'contentiq/other');
+check('a file moved to another page in ContentiQ stays too', 40, $folderOf(700));
+$lockedElsewhere(null);
+$fpImages->importFromField($shared);
+check('a page with no sync row protects nothing', 10, $folderOf(700));
+$lockedElsewhere(0);
+$fpImages->importFromField($shared);
+check('an unlocked page’s shared picture still moves, as before', 10, $folderOf(700));
+
+$lockedElsewhere();
+$library = '1/_library/team.jpg';
+\craft\db\Query::$tables[$syncs][0]['image_key'] = $library;
+$result = $fpImages->importUnfiled(['key' => $library, 'url' => 'http://127.0.0.1/' . $library, 'filename' => 'team.jpg'], true);
+check('moved to Unsorted: it stays, and the report says why', [40, '“team-jpg” wasn’t moved because a locked page’s gallery shows it. Unlock that page, then sync with “Also import Unsorted files” ticked.'], [$folderOf(700), $result['warning']]);
+
+$lockedElsewhere();
+$fpSite->element(701, 'two-jpg', null, 40);
+\craft\db\Query::$tables[$syncs][] = ['id' => 81, 'element_id' => 701, 'image_key' => '1/340/two.jpg'];
+$two = ['key' => '1/340/two.jpg', 'url' => 'http://127.0.0.1/1/340/two.jpg', 'filename' => 'two.jpg'];
+$fpImages->importFromField($shared);
+$fpImages->importFromField($two);
+$fpImages->importFromField($shared);
+check('the locked galleries are read once, however many moves', 1, \craft\elements\Entry::$blockReads);
+$fpImages->forgetLockedGalleries();
+$fpImages->importFromField($shared);
+check('... and afresh for the next run or batch', 2, \craft\elements\Entry::$blockReads);
+$lockedElsewhere(0);
+$fpImages->importFromField($shared, folderPathOverride: 'contentiq/page/gallery');
+check('nothing to move or download, nothing read', 0, \craft\elements\Entry::$blockReads);
+
+$lockedElsewhere(0);
+\craft\elements\Entry::$blockReadFails = true;
+$fpImages->importFromField($shared);
+check('galleries unreadable: nothing is moved', 40, $folderOf(700));
+
+// This page's own folder gallery wants the picture the locked page shows.
+$lockedElsewhere();
+$fpFolders->paths[50] = 'contentiq/other';
+$fpImages->setGalleryFolderIds([50]);
+$fpImages->setProtectedFolderIds([50]);
+$fpImages->importFromField($shared, folderPathOverride: 'contentiq/other');
+check('wanted by this page’s own gallery: one line in the report', [40, ['1 image isn’t in this page’s gallery because a locked page’s gallery shows it. Unlock that page, then sync this one again.']], [$folderOf(700), $fpImages->moveReplacedFromProtectedFolders(false)]);
+$fpSite->element(701, 'two-jpg', null, 40);
+\craft\db\Query::$tables[$syncs][] = ['id' => 81, 'element_id' => 701, 'image_key' => '1/340/two.jpg'];
+$fpImages->importFromField($two, folderPathOverride: 'contentiq/other');
+check('... still one line for two', ['2 images aren’t in this page’s gallery because a locked page’s gallery shows them. Unlock that page, then sync this one again.'], $fpImages->moveReplacedFromProtectedFolders(false));
+$fpImages->setProtectedFolderIds([]);
+$fpImages->setGalleryFolderIds([]);
+$setPrivate($fpImages, ['_relocate' => false, '_frozenFolderIds' => [], '_keptFromGalleries' => []]);
+
+echo "\nReplaced files — a disabled gallery block still shows its folder\n";
+
+$gallery  = $seed($lockedData);
+$put($g, 'v1', $after);
+$disabled = $galleryBlock($folderUid($gallery));
+$disabled->enabled = false;
+$out = $lockedSync(['blocks' => []] + $lockedData, [$disabled]);
+check('a disabled gallery block protects its folder too', [[500], [$heldOne]], [$in($gallery), $out['warnings']]);
+
+// A file already in the frozen folder with no row of its own.
+$frozenHolds = function (string $created) use ($reset, $put, $fpSite, $lockedSync, $lockedData, $galleryBlock, $folderUid, $g): array {
+    $reset();
+    $put($g, 'v0');
+    $fpSite->element(700, 'a-long-gallery-name-jpg', $created, 40);
+
+    return $lockedSync(['blocks' => []] + ['assets' => [['key' => $g, 'url' => 'http://127.0.0.1/' . $g, 'filename' => 'a-long-gallery-name.jpg', 'folder' => 'gallery']], 'document' => ['path' => ['page']]] + $lockedData, [$galleryBlock($folderUid(40))]);
+};
+$fpFolders->paths = [10 => 'contentiq/page', 30 => 'contentiq', 40 => 'contentiq/page/gallery'];
+$out = $frozenHolds('2026-12-10 12:00:00');
+check('already in the locked folder under its name: not counted as not added', [0, []], [$out['held'], $out['warnings']]);
+$out = $frozenHolds('2026-01-01 00:00:00');
+check('... but an older file of that name isn’t the one wanted', [1, [$heldOne]], [$out['held'], $out['warnings']]);
+
+echo "\nReplaced files — this run’s own pages aren’t locked\n";
+
+$setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $pageFolder, '_relocate' => true, '_legacyFolderPath' => null, '_frozenFolderIds' => [], '_keptFromGalleries' => [], '_diverted' => [], '_ownEntryId' => null]);
+$fpImages->setProtectedFolderIds([]);
+$fpImages->setGalleryFolderIds([]);
+
+$run = '{{%contentiq_sync_pages}}';
+$page90 = ['run_id' => 7, 'status' => 'imported', 'entry_id' => 90, 'result' => json_encode(['success' => true])];
+\craft\db\Query::$tables[$run] = [
+    $page90,
+    ['entry_id' => 91, 'result' => json_encode(['success' => false])] + $page90,
+    ['entry_id' => 92, 'result' => json_encode(['success' => true, 'skippedLocked' => true])] + $page90,
+    ['entry_id' => 93, 'status' => 'skipped_locked'] + $page90,
+    ['entry_id' => 94, 'run_id' => 6] + $page90,
+    ['entry_id' => null] + $page90,
+];
+check('the run’s synced pages: written, successful, this run only', [90], (new \matrixcreate\contentiqimporter\services\SyncRunService())->syncedEntryIds(7));
+
+$lockedElsewhere(1);
+$fpImages->forgetLockedGalleries([90]);
+$fpImages->importFromField($shared);
+check('a page synced earlier in this run isn’t locked, though its row now says so', 10, $folderOf(700));
+$lockedElsewhere(null);
+$fpImages->importFromField($shared);
+$fpImages->addRunEntry(90);
+$fpImages->importFromField($shared);
+check('a page created in this run is let go, after the list was read too', 10, $folderOf(700));
+
+$lockedElsewhere(null);
+$fpImages->setOwnEntry(90);
+$fpImages->importFromField($shared);
+check('the page’s own entry doesn’t count, with no sync row yet', 10, $folderOf(700));
+$fpImages->setOwnEntry(null);
+
+$lockedElsewhere(null);
+\craft\elements\Entry::make(90, 'pages', 'own-page');
+callPrivate($lockedImports, '_setGalleryFolders', [['document' => ['slug' => 'own-page'], 'blocks' => []], ['pageFolder' => 'contentiq/page', 'isSitemap' => true]]);
+$fpImages->importFromField($shared);
+check('... and both written paths name it before the files are filed', 10, $folderOf(700));
+$fpImages->setOwnEntry(null);
+unset(\craft\elements\Entry::$store[90]);
+
+check('wiring: all four written saves add the page to the run', 4, substr_count($importSource = file_get_contents(__DIR__ . '/../src/services/ImportService.php'), 'images->addRunEntry('));
+// The Unsorted pass itself, after the lock step has locked this run's page.
+$lockedElsewhere(1);
+$library = '1/_library/team.jpg';
+\craft\db\Query::$tables[$syncs][0]['image_key'] = $library;
+\craft\db\Query::$tables[$run] = [$page90];
+$jobRuns->step  = 'unsorted';
+$jobRuns->state = [];
+$jobRunImports = new class($fpImages) {
+    public ?array $result = null;
+
+    public function __construct(private object $images) {}
+
+    public function importUnsortedFile(array $item): array
+    {
+        $this->result = $this->images->importUnfiled($item, true);
+
+        return ['outcome' => 'here', 'reason' => null, 'warning' => $this->result['warning']];
+    }
+};
+$jobApi->pages = [$ok([['id' => 1, 'key' => $library, 'url' => 'http://127.0.0.1/' . $library, 'filename' => 'team.jpg']], null)];
+$jobPlugin = (object)['api' => $jobApi, 'imports' => $jobRunImports, 'images' => $fpImages, 'syncRuns' => $jobRuns];
+// The job reads its queue settings when it pushes the report.
+$fpApp       = \Craft::$app;
+\Craft::$app = new class($fpApp) {
+    public object $config;
+    public function __construct(private object $app)
+    {
+        $this->config = new class {
+            public function getConfigFromFile(string $name): array { return []; }
+        };
+    }
+    public function __call(string $name, array $args): mixed { return $this->app->$name(...$args); }
+};
+callPrivate(new UnsortedFilesJob(['runId' => 7]), '_run', [$jobPlugin, $jobRuns]);
+\Craft::$app = $fpApp;
+check('the Unsorted pass moves a file out of a page synced in the same run', [10, null], [$folderOf(700), $jobRunImports->result['warning'] ?? null]);
+
+echo "\nReplaced files — the report says only what is true\n";
+
+$unsorted = fn () => $fpImages->importUnfiled(['key' => $library, 'url' => 'http://127.0.0.1/' . $library, 'filename' => 'team.jpg'], true);
+$elsewhere = function (?int $locked) use ($lockedElsewhere, $syncs, $library): void {
+    $lockedElsewhere($locked);
+    \craft\db\Query::$tables[$syncs][0]['image_key'] = $library;
+};
+$elsewhere(null);
+check('a page with no sync row holds nothing back from Unsorted', null, $unsorted()['warning']);
+$elsewhere(1);
+\craft\elements\Entry::$blockReadFails = true;
+check('unreadable, Unsorted', '“team-jpg” wasn’t moved because locked galleries couldn’t be checked. Sync again with “Also import Unsorted files” ticked.', $unsorted()['warning']);
+
+$wanted = function (?int $locked, bool $unreadable = false) use ($lockedElsewhere, $fpImages, $fpFolders, $shared, $setPrivate): array {
+    $lockedElsewhere($locked);
+    \craft\elements\Entry::$blockReadFails = $unreadable;
+    $setPrivate($fpImages, ['_keptFromGalleries' => [], '_diverted' => []]);
+    $fpFolders->paths[50] = 'contentiq/other';
+    $fpImages->setGalleryFolderIds([50]);
+    $fpImages->importFromField($shared, folderPathOverride: 'contentiq/other');
+
+    return $fpImages->folderWarnings();
+};
+check('unreadable: the gallery couldn’t be updated, not “a locked page shows it”', ['This page’s gallery couldn’t be updated because locked galleries couldn’t be checked. Sync again to update it.'], $wanted(1, true));
+check('wanted here, shown by a never-synced page: it comes', [], $wanted(null));
+$fpImages->setGalleryFolderIds([]);
+
+echo "\nReplaced files — nothing leaves or enters a locked gallery’s folder\n";
+
+// Folder 40: this page's gallery and page 90's. It holds an old copy and the current one.
+$sharedFolder = function (?int $locked, ?int $own = null) use ($lockedElsewhere, $fpSite, $fpDb, $fpImages, $syncs, $s, $setPrivate): array {
+    $lockedElsewhere($locked);
+    $setPrivate($fpImages, ['_keptFromGalleries' => [], '_diverted' => []]);
+    $fpSite->element(701, 'old-jpg', null, 40);
+    \craft\db\Query::$tables[$syncs][] = ['id' => 90, 'element_id' => 701, 'image_key' => "{$s}#replaced-90"];
+    $fpImages->setProtectedFolderIds([40]);
+    $fpImages->setOwnEntry($own);
+    $warnings = $fpImages->moveReplacedFromProtectedFolders(false);
+    $fpImages->setOwnEntry(null);
+    $fpImages->setProtectedFolderIds([]);
+
+    return $warnings;
+};
+$warnings = $sharedFolder(1);
+check('the old copy stays in a folder a locked gallery shows too, and the report says so', [40, ['An old file stayed in this page’s gallery folder because a locked page’s gallery shows that folder too. Unlock that page, then sync this one again.']], [$folderOf(701), $warnings]);
+$warnings = $sharedFolder(null);
+check('... a never-synced page’s is no reason to stay', [true, []], [$folderOf(701) !== 40, $warnings]);
+$warnings = $sharedFolder(null, 90);
+check('... the page’s own gallery is no reason to stay', [true, []], [$folderOf(701) !== 40, $warnings]);
+
+$new = ['key' => '1/340/new.jpg', 'url' => 'http://127.0.0.1/1/340/new.jpg', 'filename' => 'new.jpg'];
+$diverted = function (array $shownFolders, array $frozen = []) use ($lockedElsewhere, $put, $fpImages, $fpFolders, $folderUid, $galleryBlock, $new, $setPrivate): array {
+    $lockedElsewhere(1);
+    $put($new['key'], 'v0');
+    foreach (array_diff($shownFolders, [40]) as $folderId) {
+        \craft\elements\Entry::$blocks[] = $galleryBlock($folderUid($folderId));
+    }
+    $setPrivate($fpImages, ['_keptFromGalleries' => [], '_diverted' => [], '_frozenFolderIds' => $frozen]);
+    $result = $fpImages->importFromField($new, folderPathOverride: 'contentiq/page/gallery');
+    $setPrivate($fpImages, ['_frozenFolderIds' => []]);
+
+    return [$fpFolders->paths[\craft\elements\Asset::$store[$result['id']]->folderId], $fpImages->folderWarnings()];
+};
+$divertedOne = ['1 file isn’t in its usual folder because a locked page’s gallery shows that folder. Unlock that page, then sync this one again.'];
+check('a download keeps out of a locked gallery’s folder: the page’s own folder, and a line', ['contentiq/page', $divertedOne], $diverted([40]));
+check('... the page’s folder shown too: a folder inside, so the field still gets its image', ['contentiq/page/gallery/New files', $divertedOne], $diverted([40, 10]));
+check('... never into one of this locked page’s own frozen folders', 'contentiq/page/gallery/New files', $diverted([40], [10])[0]);
+
+$elsewhere(1);
+$setPrivate($fpImages, ['_folder' => new \craft\models\VolumeFolder(40)]);
+\craft\db\Query::$tables[$syncs] = [];
+$put($library, 'v0');
+$held = $unsorted();
+check('an Unsorted download is held and reported', [null, 'A locked page’s gallery shows its folder. Unlock that page, then sync with “Also import Unsorted files” ticked.', 0], [$held, $fpImages->getLastError(), $fpSite->saved]);
+$setPrivate($fpImages, ['_folder' => $pageFolder]);
+
+$lockedElsewhere(1);
+$setPrivate($fpImages, ['_diverted' => []]);
+\craft\db\Query::$tables[$syncs][0]['element_id'] = 702;
+$fpSite->element(702, 'shared-jpg', null, 10);
+$result = $fpImages->importFromField($shared, folderPathOverride: 'contentiq/page/gallery');
+check('an existing file isn’t moved into one either', [702, 10, $divertedOne], [$result['id'], $folderOf(702), $fpImages->folderWarnings()]);
+$setPrivate($fpImages, ['_diverted' => []]);
+
+$lockedElsewhere(1);
+$put('1/340/guide.pdf', 'v0');
+$setPrivate($fpImages, ['_documentVolume' => new \craft\models\Volume(1), '_documentFolder' => $pageFolder, '_diverted' => []]);
+\craft\elements\Entry::$blockReadFails = true;
+$result = $fpImages->importFile(['key' => '1/340/guide.pdf', 'url' => 'http://127.0.0.1/1/340/guide.pdf', 'filename' => 'guide.pdf']);
+check('galleries unreadable: a document still goes to its own folder', [10, []], [$folderOf($result['id']), $fpImages->folderWarnings()]);
+
+echo "\nReplaced files — a move that doesn’t happen is said\n";
+
+// The legacy flat folder's file joins a gallery folder that has its name already.
+$lockedElsewhere(0);
+$setPrivate($fpImages, ['_legacyFolderPath' => 'contentiq']);
+$fpImages->setGalleryFolderIds([40]);
+$legacy = ['key' => '1/340/legacy.jpg', 'url' => 'http://127.0.0.1/1/340/legacy.jpg', 'filename' => 'legacy.jpg'];
+$put($legacy['key'], 'v0');
+$fpSite->element(710, 'legacy-jpg', null, 30);
+$fpSite->element(711, 'legacy-jpg', null, 40);
+\craft\db\Query::$tables[$syncs][] = ['id' => 95, 'element_id' => 711, 'image_key' => "{$legacy['key']}#replaced-95"];
+$result = $fpImages->importFromField($legacy, folderPathOverride: 'contentiq/page/gallery');
+check('from the legacy folder into a gallery folder, though the names clash', [710, 40, null], [$result['id'], $folderOf(710), $result['warning']]);
+$setPrivate($fpImages, ['_legacyFolderPath' => null]);
+$fpImages->setGalleryFolderIds([]);
+
+// Page G's gallery lists a picture page H fetched first; the move fails.
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+$fpSite->element(600, 'a-long-gallery-name-jpg', null, 50);
+$fpFolders->paths[50] = 'contentiq/h';
+\craft\db\Query::$tables[$syncs][0]['image_key'] = "{$g}#replaced-1";
+\craft\db\Query::$tables[$syncs][] = ['id' => 96, 'element_id' => 600, 'image_key' => $g, 'source_sha256' => hash('sha256', 'v1')];
+$fpImages->forgetLockedGalleries();
+$fpSite->moveFails = true;
+$targets = callPrivate($lockedImports, '_preparePageAssetTargets', [$lockedData, callPrivate($lockedImports, '_getConfig'), false]);
+callPrivate($lockedImports, '_setGalleryFolders', [$lockedData, $targets]);
+$out = callPrivate($lockedImports, '_importPageAssets', [$lockedData, $targets, false]);
+check('a failed move into the gallery is in the page’s warnings; the old copy stays', [['“a-long-gallery-name-jpg” couldn’t be moved into this page’s gallery folder.'], [500]], [$out['warnings'], $in($gallery)]);
+$fpSite->moveFails = false;
+
+echo "\nA block image that can't be imported is reported\n";
+
+$prevImages = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin->images;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin->images = new class extends \matrixcreate\contentiqimporter\services\ImageImportService {
+    public function importFromField(?array $imageField, bool $dryRun = false, ?string $folderPathOverride = null, ?int $maxBytes = null, bool $keepInPlace = false): ?array { return null; }
+};
+$builder  = new \matrixcreate\contentiqimporter\services\MatrixBuilder();
+$warnings = fn () => (new ReflectionProperty($builder, '_warnings'))->getValue($builder);
+$report   = [];
+$broken   = ['key' => '1/340/broken.jpg', 'url' => 'http://127.0.0.1/broken.jpg'];
+$line     = 'Could not import image "1/340/broken.jpg" — see the Craft log for details.';
+callPrivate($builder, '_handleImage', ['image', $broken, &$report, true]);
+check('dry run: no warning', [], $warnings());
+callPrivate($builder, '_handleImage', ['image', $broken, &$report, false]);
+callPrivate($builder, '_handleImage', ['mobileImage', $broken, &$report, false]);
+check('a single image field: one warning per file', [$line], $warnings());
+callPrivate($builder, '_handleImages', ['images', [$broken, ['url' => 'http://127.0.0.1/b.jpg', 'filename' => 'b.jpg']], &$report, false]);
+check('an image list: each file named once', [$line, 'Could not import image "b.jpg" — see the Craft log for details.'], $warnings());
+(new ReflectionProperty($builder, '_warnings'))->setValue($builder, []);
+callPrivate($builder, '_handleImage', ['videoAsset', $broken, &$report, false, false]);
+check('a video or poster keeps its own wording only', [[], 2], [$warnings(), preg_match_all('/_handleImage\(\'(?:videoAsset|alternativePosterImage)\'[^;]*, false\)/', file_get_contents(__DIR__ . '/../src/services/MatrixBuilder.php'))]);
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin->images = $prevImages;
+
+echo "\nReplaced files — a draft’s copy of a gallery locks nothing\n";
+
+$setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $pageFolder, '_relocate' => true, '_legacyFolderPath' => null, '_frozenFolderIds' => [], '_diverted' => [], '_ownEntryId' => null]);
+$fpImages->setProtectedFolderIds([]);
+$fpImages->setGalleryFolderIds([]);
+$owner = fn (int $id, array $is = []) => \craft\db\Query::$tables['{{%elements}}'][] = $is + ['id' => $id, 'draftId' => null, 'revisionId' => null, 'dateDeleted' => null];
+
+foreach (['a draft' => ['draftId' => 3], 'a revision' => ['revisionId' => 4], 'a deleted page' => ['dateDeleted' => '2026-12-01']] as $what => $is) {
+    $lockedElsewhere(0);
+    \craft\elements\Entry::$blocks[] = $galleryBlock('uid-40', 92);
+    $owner(92, $is);
+    $fpImages->importFromField($shared);
+    check("a gallery owned by {$what} locks nothing", 10, $folderOf(700));
+}
+$lockedElsewhere(0);
+\craft\elements\Entry::$blocks[] = $galleryBlock('uid-40', 93);
+$fpImages->importFromField($shared);
+check('... nor one whose owner is gone', 10, $folderOf(700));
+$lockedElsewhere(1);
+\craft\elements\Entry::$blocks[] = $galleryBlock('uid-40', 92);
+$owner(92, ['draftId' => 3]);
+$fpImages->importFromField($shared);
+check('... and the live page’s own locked gallery still does', 40, $folderOf(700));
+
+echo "\nReplaced files — diverted, then unlocked\n";
+
+// Page 90's gallery shows folder 10, this page's own folder, which holds the old hero.
+$hero = ['key' => '1/340/hero.jpg', 'url' => 'http://127.0.0.1/1/340/hero.jpg', 'filename' => 'hero.jpg'];
+$heroShown = function () use ($reset, $put, $fpSite, $fpDb, $fpImages, $fpFolders, $syncs, $galleryBlock, $folderUid, $setPrivate, $hero): void {
+    $reset();
+    $put($hero['key'], 'v1');
+    $fpSite->element(700, 'hero-jpg', null, 10);
+    \craft\db\Query::$tables[$syncs][] = ['id' => 60, 'element_id' => 700, 'image_key' => "{$hero['key']}#replaced-60"];
+    $fpDb->nextRow = 61;
+    \craft\elements\Entry::$blocks = [$galleryBlock($folderUid(10))];
+    \craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [['element_id' => 90, 'locked' => 1]];
+    $fpFolders->paths[10] = 'contentiq/page';
+    $setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $fpFolders->getFolderById(10), '_relocate' => true, '_legacyFolderPath' => null]);
+};
+$heroSync = function () use ($fpImages, $hero, $setPrivate): array {
+    $fpImages->forgetLockedGalleries();
+    $setPrivate($fpImages, ['_diverted' => [], '_filedFolderIds' => [], '_keptFromGalleries' => []]);
+    $fpImages->setProtectedFolderIds([]);
+    $fpImages->setGalleryFolderIds([]);
+    $result = $fpImages->importFromField($hero);
+
+    return [$result, $fpImages->moveReplacedFromProtectedFolders(false)];
+};
+$whereIs = fn (int $id) => $fpFolders->paths[$folderOf($id)];
+$heroShown();
+[$result] = $heroSync();
+check('locked: the new copy is put aside, the old one stays in the gallery', [500, 'contentiq/page/New files', 'contentiq/page'], [$result['id'], $whereIs(500), $whereIs(700)]);
+\craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [['element_id' => 90, 'locked' => 0]];
+[$result, $warnings] = $heroSync();
+check('unlocked: it moves in though the names clash, and the old one leaves for Replaced', ['contentiq/page', 'contentiq/page/Replaced', null, []], [$whereIs(500), $whereIs(700), $result['warning'], $warnings]);
+$was = [$whereIs(500), $whereIs(700), \craft\elements\Asset::$store[500]->filename, \craft\elements\Asset::$store[700]->filename];
+[$result, $warnings] = $heroSync();
+check('... and the next sync moves nothing', [$was, false, null, []], [[$whereIs(500), $whereIs(700), \craft\elements\Asset::$store[500]->filename, \craft\elements\Asset::$store[700]->filename], $result['relocated'], $result['warning'], $warnings]);
+
+$heroShown();
+\craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [['element_id' => 90, 'locked' => 0]];
+$heroSync();
+check('downloaded straight into a folder another gallery shows: the old copy leaves it', ['contentiq/page', 'contentiq/page/Replaced'], [$whereIs(500), $whereIs(700)]);
+$heroShown();
+\craft\elements\Entry::$blocks = [];
+$heroSync();
+check('... no gallery shows it: the old file keeps its address', 'contentiq/page', $whereIs(700));
+
+// Both copies already in a folder that a gallery on another page shows.
+$bothIn = function (array $entrySyncs, bool $replacedShown = false) use ($heroShown, $heroSync, $whereIs, $galleryBlock, $folderUid, $fpFolders): string {
+    $heroShown();
+    \craft\elements\Entry::$blocks = [];
+    $heroSync();
+    \craft\db\Query::$tables['{{%elements}}'][] = ['id' => 91, 'draftId' => null, 'revisionId' => null, 'dateDeleted' => null];
+    \craft\elements\Entry::$blocks = [$galleryBlock($folderUid(10))];
+
+    if ($replacedShown) {
+        $fpFolders->paths[77] = 'contentiq/page/Replaced';
+        \craft\elements\Entry::$blocks[] = $galleryBlock($folderUid(77), 91);
+    }
+
+    \craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = $entrySyncs;
+    $heroSync();
+
+    return $whereIs(700);
+};
+check('both copies in a folder a locked page’s gallery shows: the old one stays', 'contentiq/page', $bothIn([['element_id' => 90, 'locked' => 1]]));
+check('... but not for a never-synced page’s', 'contentiq/page/Replaced', $bothIn([]));
+check('... and leaves once that page is unlocked', 'contentiq/page/Replaced', $bothIn([['element_id' => 90, 'locked' => 0]]));
+check('... unless a locked page’s gallery shows the Replaced folder itself', 'contentiq/page', $bothIn(
+    [['element_id' => 90, 'locked' => 0], ['element_id' => 91, 'locked' => 1]],
+    true,
+));
+
+// The same from the legacy flat folder, with no gallery anywhere.
+$heroShown();
+\craft\elements\Entry::$blocks = [];
+$setPrivate($fpImages, ['_legacyFolderPath' => 'contentiq']);
+$fpSite->element(701, 'hero-jpg', null, 30);
+$result = $fpImages->importFromField($hero);
+check('a legacy file joins its own old copy though the names clash', [701, 10, null], [$result['id'], $folderOf(701), $result['warning']]);
+$setPrivate($fpImages, ['_legacyFolderPath' => null]);
+
+$lockedElsewhere(0);
+$fpSite->moveFails = true;
+$result = $fpImages->importFromField($shared);
+check('a failed move is said, whichever folder it was for', '“shared.jpg” couldn’t be moved to its folder.', str_replace('-jpg', '.jpg', (string)$result['warning']));
+$fpSite->moveFails = false;
+
+$lockedElsewhere(0);
+$fpImages->setProtectedFolderIds([40]);
+$fpImages->setGalleryFolderIds([50]);
+$fpFolders->paths[50] = 'contentiq/other';
+$result = $fpImages->importFromField($shared, folderPathOverride: 'contentiq/other');
+check('left in this page’s own gallery on purpose: nothing to say', [40, null], [$folderOf(700), $result['warning']]);
+$fpImages->setProtectedFolderIds([]);
+$fpImages->setGalleryFolderIds([]);
+
+echo "\nReplaced files — galleries unreadable, and the locked row’s lines\n";
+
+$lockedElsewhere(1);
+$put($new['key'], 'v0');
+\craft\elements\Entry::$blockReadFails = true;
+$result = $fpImages->importFromField($new, folderPathOverride: 'contentiq/page/gallery');
+check('unreadable: one “New files” level, no deeper', 'contentiq/page/gallery/New files', $fpFolders->paths[$folderOf($result['id'])]);
+
+$lockedElsewhere(1);
+$put($new['key'], 'v0');
+$fpFolders->paths[60] = 'contentiq/about';
+\craft\elements\Entry::$blocks = [$galleryBlock($folderUid(60))];
+$out = $lockedSync(['document' => ['path' => ['About']], 'assets' => [$new], 'blocks' => []]);
+check('a locked page’s own sync reports a file another locked gallery kept out', $divertedOne, $out['warnings']);
+
+echo "\nReplaced files — the run’s pages reach the batch and the Globals step\n";
+
+$runPlugin = new class extends \matrixcreate\contentiqimporter\ContentIQImporter {
+    public object $syncRuns;
+    public object $images;
+    public object $imports;
+    public object $assetRekey;
+    public object $globals;
+    public object $locks;
+};
+$runPlugin->syncRuns   = $jobRuns;
+$runPlugin->images     = $fpImages;
+$runPlugin->assetRekey = $fpService;
+$runPlugin->imports    = new class {
+    public function beginRun(): void {}
+    public function restoreRunState(array $state): void {}
+};
+$runPlugin->locks = new class {
+    public function globalsLocked(): bool { return false; }
+    public function relockGlobals($message = null): void {}
+};
+$prevRunPlugin = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $runPlugin;
+$syncedPage = function (int $locked = 1) use ($lockedElsewhere, $setPrivate, $fpImages, $pageFolder, $run, $page90): void {
+    $lockedElsewhere($locked);
+    \craft\db\Query::$tables[$run] = [$page90];
+    $setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $pageFolder, '_relocate' => true, '_legacyFolderPath' => null]);
+};
+
+$syncedPage();
+$batch = (new ReflectionClass(\matrixcreate\contentiqimporter\jobs\ImportPagesJob::class))->newInstanceWithoutConstructor();
+$batch->runId = 7;
+callPrivate($batch, 'beforeBatch');
+$fpImages->importFromField($shared);
+check('a later page batch doesn’t treat the run’s pages as locked', 10, $folderOf(700));
+
+$syncedPage();
+$runPlugin->globals = new class($fpImages, $shared, $setPrivate, $pageFolder) {
+    public function __construct(private object $images, private array $shared, private Closure $setPrivate, private object $folder) {}
+    public function checkUrlPrefixDrift(array $collections): array { return []; }
+
+    // As GlobalsImportService does: reset, prepare, import.
+    public function import(array $globals, bool $dryRun = false): array
+    {
+        $this->images->reset();
+        ($this->setPrivate)($this->images, ['_volume' => new \craft\models\Volume(1), '_folder' => $this->folder, '_relocate' => true]);
+        $this->images->importFromField($this->shared);
+
+        return [];
+    }
+};
+callPrivate(new \matrixcreate\contentiqimporter\jobs\FinaliseRunJob(['runId' => 7]), '_runGlobalsStep', [
+    new SyncRun(7, 'api', 'finalising', 'globals', 'pending', [], [], ['x' => 1], null, null, null, 0, 0, null, null),
+    $runPlugin,
+]);
+check('the Globals step keeps the run’s pages through its reset', 10, $folderOf(700));
+
+// A Globals logo whose folder a locked gallery shows.
+require_once __DIR__ . '/../src/services/GlobalsImportService.php';
+$lockedElsewhere(1);
+$put($new['key'], 'v0');
+$fpFolders->paths[60] = '';
+\craft\elements\Entry::$blocks = [$galleryBlock($folderUid(60))];
+$globalsApp = \Craft::$app;
+$logoApp = new class($globalsApp) {
+    public function __construct(private object $app) {}
+    public function getGlobals(): object
+    {
+        return new class {
+            public function getSetByHandle(string $handle): object
+            {
+                return new class {
+                    public function getFieldLayout(): ?\craft\models\FieldLayout { return null; }
+                    public function setFieldValues(array $values): void {}
+                };
+            }
+        };
+    }
+    public function getElements(): object
+    {
+        return new class($this->app->getElements()) {
+            public function __construct(private object $elements) {}
+            public function saveElement($element, $validate = true): bool { return !$element instanceof \craft\elements\Asset || $this->elements->saveElement($element); }
+        };
+    }
+    public function __call(string $name, array $args): mixed { return $this->app->$name(...$args); }
+};
+\Craft::$app = $logoApp;
+$report = ['warnings' => [], 'imageCount' => 0, 'imagesReused' => 0, 'globalSets' => []];
+callPrivate(new \matrixcreate\contentiqimporter\services\GlobalsImportService(), '_writeCompanyInfo', [['branding' => ['main_logo' => ['url' => 'http://93.184.216.34/' . $new['key']] + $new]], false, &$report]);
+\Craft::$app = $globalsApp;
+check('a Globals image put elsewhere gets a report line', true, in_array('1 file isn’t in its usual folder because a locked page’s gallery shows that folder.', $report['warnings'], true));
+$lockedElsewhere(null);
+$put($new['key'], 'v0');
+$fpFolders->paths[60] = '';
+\craft\elements\Entry::$blocks = [$galleryBlock($folderUid(60))];
+\Craft::$app = $logoApp;
+$report = ['warnings' => [], 'imageCount' => 0, 'imagesReused' => 0, 'globalSets' => []];
+callPrivate(new \matrixcreate\contentiqimporter\services\GlobalsImportService(), '_writeCompanyInfo', [['branding' => ['main_logo' => ['url' => 'http://93.184.216.34/' . $new['key']] + $new]], false, &$report]);
+\Craft::$app = $globalsApp;
+$saved = array_key_last(\craft\elements\Asset::$store);
+check('a Globals image goes to its own folder when only a page with no sync row shows it', ['', false], [$fpFolders->paths[$folderOf($saved)], str_contains(implode(' ', $report['warnings']), 'usual folder')]);
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevRunPlugin;
+
+echo "\nA field image outside the blocks that can't be imported is reported\n";
+
+$prevImages = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin->images;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin->images = new class extends \matrixcreate\contentiqimporter\services\ImageImportService {
+    public function importFromField(?array $imageField, bool $dryRun = false, ?string $folderPathOverride = null, ?int $maxBytes = null, bool $keepInPlace = false): ?array { return null; }
+};
+$broken = fn (string $name) => ['key' => $name, 'url' => 'http://127.0.0.1/' . $name];
+$lineFor = fn (string $name) => \matrixcreate\contentiqimporter\services\MatrixBuilder::imageFailedWarning($broken($name));
+$reported = function (string $method, array $args) use ($lockedImports): array {
+    $result = ['warnings' => [], 'images' => []];
+    $at     = array_search('RESULT', $args, true);
+    $args[$at] = &$result;
+    callPrivate($lockedImports, $method, $args);
+
+    return $result['warnings'];
+};
+check('SEO image', [$lineFor('og')], $reported('_resolveSeoFields', [['og_image' => $broken('og')], [], false, 'RESULT']));
+check('card image', [$lineFor('card')], $reported('_resolveCardFields', [['image' => $broken('card')], false, 'RESULT']));
+check('... not on a dry run', [], $reported('_resolveCardFields', [['image' => $broken('card')], true, 'RESULT']));
+check('hero images', [$lineFor('desk'), $lineFor('mob')], $reported('_buildHeroInnerFields', [['fields' => ['image' => $broken('desk'), 'mobile_image' => $broken('mob')]], false, null, 'RESULT']));
+check('hero carousel images, once per file', [$lineFor('one')], $reported('_importHeroCarouselImages', [[$broken('one'), $broken('one')], false, 'RESULT']));
+$prevNodes = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin->nodes ?? null;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin->nodes = new \matrixcreate\contentiqimporter\services\NodesRenderer();
+check('Call to Action images', [$lineFor('cta'), $lineFor('bg')], $reported('_buildCtaContentValues', [['fields' => ['image' => $broken('cta'), 'background_image' => $broken('bg')]], false, 'RESULT']));
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin->nodes  = $prevNodes;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin->images = $prevImages;
+
+echo "\nReplaced files — where the move runs\n";
+
+$move = "ContentIQImporter::\$plugin->images->moveReplacedFromProtectedFolders(\$dryRun)";
+$importSource = file_get_contents(__DIR__ . '/../src/services/ImportService.php');
+check('wiring: the gallery folders are named before the files are filed, on both written paths', 2, preg_match_all('/_setGalleryFolders\(\$data, \$assetTargets\);\s*\$\w+\s*=\s*\$this->_importPageAssets\(/', $importSource));
+check('wiring: every written page path (normal, child, Call to Action) keeps the move warnings for the sidebar', 3, preg_match_all('/\$result\[\'galleryWarnings\'\] = ContentIQImporter::\$plugin->images->moveReplacedFromProtectedFolders\(\$dryRun\);\s*\$result\[\'warnings\'\]\s*= array_merge\(\$result\[\'warnings\'\], \$result\[\'galleryWarnings\'\]\);/', $importSource));
+check('wiring: once per written page path (normal, collection child, Call to Action), and never on a locked one', 3, substr_count($importSource, 'moveReplacedFromProtectedFolders('));
+check('wiring: importPage() moves after its blocks, hero, card, SEO and CTA images', true, $inOrder('services/ImportService.php', ['public function importPage(', 'setProtectedFolderIds(', 'matrixBuilder->build(', '_resolveSeoFields(', '_resolveCardFields(', '_buildHeroField(', '_resolveCtaBlocks($dryMatrix', '$footerGlobalCtaIntent = $this->_resolveCtaBlocks(', $move, '$fieldValues = array_merge(']));
+check('wiring: a collection child moves after its blocks and SEO image', true, $inOrder('services/ImportService.php', ['private function _importCollectionChild(', 'setProtectedFolderIds(', '_buildBlockFieldValues(', '_resolveSeoFields(', $move, 'findExistingEntry(']));
+check('wiring: the locked path freezes its galleries before its files are filed', true, $inOrder('services/ImportService.php', ['public function importPageAssetsOnly(', '_ensurePageFolders(', '_shownGalleryFolderIds(', '$images->setFrozenFolderIds(', '_importPageAssets(']));
+check('wiring: the job and the console hand over the locked entry', [true, true], [
+    $inOrder('jobs/ImportPagesJob.php', ['importPageAssetsOnly($payload, entry: $existingEntry)']),
+    $inOrder('console/controllers/ImportController.php', ['importPageAssetsOnly($data, $this->dryRun, $existingEntry)']),
+]);
+check('wiring: every run, batch and Unsorted pass reads the locked galleries afresh', [true, true, true, true], [
+    $inOrder('jobs/ImportPagesJob.php', ['function beforeBatch(', 'images->forgetLockedGalleries(']),
+    $inOrder('jobs/UnsortedFilesJob.php', ['function _run(', 'images->forgetLockedGalleries(']),
+    $inOrder('controllers/CpController.php', ['imports->beginRun();', 'images->forgetLockedGalleries(']),
+    $inOrder('console/controllers/ImportController.php', ['beginRun();', 'images->forgetLockedGalleries(']),
+]);
+
+echo "\nThe sidebar shows the run’s warnings\n";
+
+$guard = \matrixcreate\contentiqimporter\helpers\WidgetSyncGuard::class;
+$failed = 'Could not import image "1/340/a.jpg" — see the Craft log for details.';
+check('sidebar: every warning once, then ContentiQ’s notes', "{$failed}\n\nSecond.\n\nPage\nA note", $guard::shownNotes([$failed, 'Second.', $failed], "Page\nA note"));
+check('sidebar: no warnings leaves the notes alone, and nothing is nothing', ['A note', ''], [$guard::shownNotes([], 'A note'), $guard::shownNotes([], '')]);
+
+echo "\nOne file that fails is one line\n";
+
+$builder  = new \matrixcreate\contentiqimporter\services\MatrixBuilder();
+$item     = fn (string $key, string $name = 'x.jpg') => ['key' => $key, 'url' => 'http://127.0.0.1/' . $key, 'filename' => $name];
+// A page whose own list, SEO image, card and block all want the same files, none of which downloads.
+$failing = function (array $files) use ($reset, $lockedImports, $builder, $item, $fpImages): array {
+    $reset();
+    $fpImages->forgetFailureReports();
+    $data    = ['document' => ['path' => ['page']], 'assets' => $files, 'linked_assets' => array_map(fn ($f) => $f + ['mime' => 'image/jpeg'], $files), 'blocks' => []];
+    $targets = callPrivate($lockedImports, '_preparePageAssetTargets', [$data, callPrivate($lockedImports, '_getConfig'), false]);
+    $result  = ['warnings' => callPrivate($lockedImports, '_importPageAssets', [$data, $targets, false])['warnings'], 'images' => []];
+    (new ReflectionProperty($builder, '_warnings'))->setValue($builder, []);
+
+    foreach ($files as $file) {
+        callPrivate($lockedImports, '_resolveSeoFields', [['og_image' => $file], [], false, &$result]);
+        callPrivate($lockedImports, '_resolveCardFields', [['image' => $file], false, &$result]);
+        $report = [];
+        callPrivate($builder, '_handleImage', ['image', $file, &$report, false]);
+        callPrivate($builder, '_handleImages', ['images', [$file], &$report, false]);
+    }
+
+    return array_merge($result['warnings'], (new ReflectionProperty($builder, '_warnings'))->getValue($builder));
+};
+$listLine = 'Could not import page asset "1/340/gone.jpg" — see the Craft log for details.';
+check('in the page’s list, its links, SEO, card and a block: one line', [$listLine], $failing([$item('1/340/gone.jpg')]));
+check('two files of one name: two lines', [$listLine, str_replace('1/340', '1/341', $listLine)], $failing([$item('1/340/gone.jpg'), $item('1/341/gone.jpg')]));
+check('the next page says it again', [$listLine], $failing([$item('1/340/gone.jpg')]));
+$fieldsOnly = function (array $files) use ($reset, $lockedImports): array {
+    $reset();
+    callPrivate($lockedImports, '_preparePageAssetTargets', [['document' => ['path' => ['page']]], callPrivate($lockedImports, '_getConfig'), false]);
+    $result = ['warnings' => [], 'images' => []];
+
+    foreach ($files as $file) {
+        callPrivate($lockedImports, '_resolveSeoFields', [['og_image' => $file], [], false, &$result]);
+    }
+
+    return $result['warnings'];
+};
+check('without keys, two urls with one filename are two lines', 2, count($fieldsOnly([['url' => 'http://127.0.0.1/a/x.jpg', 'filename' => 'x.jpg'], ['url' => 'http://127.0.0.1/b/x.jpg', 'filename' => 'x.jpg']])));
+
+echo "\nA locked page’s chosen gallery images are counted\n";
+
+$chosenBlock = fn (array $images, string $source = 'images') => ['type' => 'image_gallery', 'fields' => ['source' => $source, 'images' => $images]];
+$one   = $item('1/340/one.jpg', 'one.jpg');
+$two   = $item('1/340/two.jpg', 'two.jpg');
+$heldTwo = '2 files weren’t added because this page is locked. Unlock it and sync to add them.';
+// The gallery showed a folder in Craft; ContentiQ now picks its images.
+$gallery  = $seed($lockedData);
+$switched = ['blocks' => [$chosenBlock([$one, $two]), $chosenBlock([$one])], 'assets' => []] + $lockedData;
+$shownBlock = [$galleryBlock($folderUid($gallery))];
+$put($one['key'], '1');
+$put($two['key'], '2');
+$fpDb->writes = [];
+$saved = $fpSite->saved;
+$first = $lockedSync($switched, $shownBlock);
+$again = $lockedSync($switched, $shownBlock);
+check('folder gallery switched to picked images: each new file counted once, and again next sync', [[$heldTwo], [$heldTwo]], [$first['warnings'], $again['warnings']]);
+check('... and nothing is downloaded, filed or written', [$saved, [500], []], [$fpSite->saved, $in($gallery), $fpDb->writes]);
+check('... a dry run says the same', [$heldTwo], $lockedSync($switched, $shownBlock, true)['warnings']);
+
+// Picked images Craft already has: by key, and by name with no row.
+$fpSite->element(720, 'one-jpg', null, 40);
+\craft\db\Query::$tables[$syncs][] = ['id' => 97, 'element_id' => 720, 'image_key' => $one['key']];
+$fpSite->element(721, 'two-jpg', null, $fpImages->resolveFolderByPath('contentiq/about', false)->id);
+$quiet = [$lockedSync($switched, $shownBlock)['warnings'], $lockedSync($switched, $shownBlock)['warnings']];
+check('nothing new: quiet, twice', [[], []], $quiet);
+check('a folder gallery’s images field counts nothing', [], $lockedSync(['blocks' => [$chosenBlock([$item('1/340/three.jpg', 'three.jpg')], 'folder')], 'assets' => []] + $lockedData)['warnings']);
+$gallery = $seed($lockedData);
+$put($g, 'v1', $after);
+check('a picture both picked and in the page’s list is counted once', [$heldOne], $lockedSync(['blocks' => array_merge($lockedData['blocks'], [$chosenBlock([$lockedData['assets'][0]])])] + $lockedData)['warnings']);
+
+echo "\nOnly locked pages hold a folder\n";
+
+$fresh = function () use ($setPrivate, $fpImages, $pageFolder): void {
+    $setPrivate($fpImages, ['_volume' => new \craft\models\Volume(1), '_folder' => $pageFolder, '_relocate' => true, '_legacyFolderPath' => null, '_frozenFolderIds' => [], '_keptFromGalleries' => [], '_diverted' => [], '_ownEntryId' => null, '_pageTitles' => [], '_allowPrivateAssetUrls' => true, '_privateUrlBypassLogged' => true]);
+    $fpImages->setProtectedFolderIds([]);
+    $fpImages->setGalleryFolderIds([]);
+};
+$fresh();
+// A copy of a synced page, made by hand: the same gallery folder, no sync row.
+$gallery = $seed($lockedData);
+\craft\elements\Entry::$blocks = [$galleryBlock($folderUid($gallery), 92)];
+\craft\db\Query::$tables['{{%elements}}'][] = ['id' => 92, 'draftId' => null, 'revisionId' => null, 'dateDeleted' => null];
+$put($g, 'v1', $after);
+$unlockedSync($lockedData);
+check('a duplicate with no sync row doesn’t freeze the original’s gallery', [[501], $fpFolders->paths[$gallery] . '/Replaced'], [$in($gallery), $fpFolders->paths[$folderOf(500)] ?? null]);
+
+echo "\nMatched pages with no sync row are locked for the run\n";
+
+$fresh();
+$reset();
+\craft\elements\Entry::make(90, 'pages', 'rowless');
+\craft\elements\Entry::make(91, 'pages', 'unlocked');
+\craft\elements\Entry::make(94, 'pages', 'mapped');
+\craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [['element_id' => 91, 'locked' => 0, 'contentiq_page_id' => null], ['element_id' => 94, 'locked' => 1, 'contentiq_page_id' => 4]];
+$payload = fn (string $slug, int $id) => ['document' => ['slug' => $slug, 'id' => $id]];
+$pages = [$payload('unlocked', 2), $payload('rowless', 1), $payload('new', 3), $payload('mapped', 4), null];
+check('only the matched page with no row, in either order', [[90], [90]], [$lockedImports->unsyncedMatchedEntryIds($pages), $lockedImports->unsyncedMatchedEntryIds(array_reverse($pages))]);
+
+foreach ([90, 91, 94] as $id) {
+    unset(\craft\elements\Entry::$store[$id]);
+}
+
+$lockedElsewhere(null);
+$fpImages->forgetLockedGalleries([], [90]);
+$fpImages->importFromField($shared);
+check('held: another page’s sync leaves the file in its gallery', 40, $folderOf(700));
+$lockedElsewhere(null);
+$jobRuns->state = ['heldEntryIds' => [90]];
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $runPlugin;
+\craft\db\Query::$tables[$run] = [];
+callPrivate($batch, 'beforeBatch');
+$fpImages->importFromField($shared);
+check('... from a page batch that never reached the held page', 40, $folderOf(700));
+$runPlugin->globals->import([]);
+check('... and through the Globals step’s reset', 40, $folderOf(700));
+$lockedElsewhere(null);
+\craft\db\Query::$tables[$syncs][0]['image_key'] = $library;
+\craft\db\Query::$tables[$run] = [];
+$jobRuns->step  = 'unsorted';
+$jobRuns->state = ['heldEntryIds' => [90]];
+$jobRunImports->result = null;
+$jobApi->pages = [$ok([['id' => 1, 'key' => $library, 'url' => 'http://127.0.0.1/' . $library, 'filename' => 'team.jpg']], null)];
+$fpApp       = \Craft::$app;
+\Craft::$app = new class($fpApp) {
+    public object $config;
+    public function __construct(private object $app)
+    {
+        $this->config = new class {
+            public function getConfigFromFile(string $name): array { return []; }
+        };
+    }
+    public function __call(string $name, array $args): mixed { return $this->app->$name(...$args); }
+};
+callPrivate(new UnsortedFilesJob(['runId' => 7]), '_run', [(object)['api' => $jobApi, 'imports' => $jobRunImports, 'images' => $fpImages, 'syncRuns' => $jobRuns], $jobRuns]);
+\Craft::$app = $fpApp;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevRunPlugin;
+check('... and from the Unsorted pass, which says why', [40, true], [$folderOf(700), str_contains((string)($jobRunImports->result['warning'] ?? ''), 'a locked page’s gallery shows it')]);
+check('wiring: resolved once the lock state is applied, before any page is filed', true, $inOrder('jobs/StageRunJob.php', ['applyLockState(', 'unsyncedMatchedEntryIds(', "'heldEntryIds'", 'new ImportPagesJob(']));
+check('wiring: the Globals step and the console import are given the held pages', [true, true], [
+    $inOrder('jobs/FinaliseRunJob.php', ["forgetLockedGalleries(\$plugin->syncRuns->syncedEntryIds(\$this->runId), \$run->state['heldEntryIds'] ?? [])"]),
+    $inOrder('console/controllers/ImportController.php', ['forgetLockedGalleries([], $this->_heldEntryIds($data, $importService))', '_runBatch(']),
+]);
+
+echo "\nThe locked page is named\n";
+
+// Pages 90, 91… each show folder 40, locked; the picture wants to move out of it into this page's gallery.
+$named = function (array $titles, array $rowless = []) use ($lockedElsewhere, $fresh, $fpImages, $fpFolders, $galleryBlock, $folderUid, $shared): array {
+    $fresh();
+    $lockedElsewhere(null);
+    \craft\elements\Entry::$blocks = [];
+    [\craft\elements\Entry::$titleReads, $rows, $id] = [0, [], 90];
+
+    foreach (array_merge($titles, $rowless) as $i => $title) {
+        \craft\elements\Entry::$blocks[] = $galleryBlock($folderUid(40), $id);
+        \craft\db\Query::$tables['{{%elements}}'][] = ['id' => $id, 'draftId' => null, 'revisionId' => null, 'dateDeleted' => null];
+        \craft\elements\Entry::make($id, 'pages', "p{$id}")->title = $title;
+
+        if ($i < count($titles)) {
+            $rows[] = ['element_id' => $id, 'locked' => 1];
+        }
+
+        $id++;
+    }
+
+    \craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = $rows;
+    $fpFolders->paths[50] = 'contentiq/other';
+    $fpImages->setGalleryFolderIds([50]);
+    $fpImages->importFromField($shared, folderPathOverride: 'contentiq/other');
+    $warnings = $fpImages->folderWarnings();
+
+    foreach (range(90, $id - 1) as $made) {
+        unset(\craft\elements\Entry::$store[$made]);
+    }
+
+    return $warnings;
+};
+$line = fn (string $who, string $unlock = 'Unlock that page') => ["1 image isn’t in this page’s gallery because {$who}. {$unlock}, then sync this one again."];
+check('one page', $line('a gallery on the locked page “About” shows it'), $named(['About']));
+check('two pages', $line('galleries on the locked pages “About” and “Team” show it', 'Unlock those pages'), $named(['About', 'Team']));
+check('three or more', $line('galleries on the locked pages “About” and 2 others show it', 'Unlock those pages'), $named(['About', 'Team', 'Jobs']));
+check('a page with no sync row is not named', $line('a gallery on the locked page “About” shows it'), $named(['About'], ['Copy of About']));
+check('a title is passed as typed, for the screens to escape', $line('a gallery on the locked page “<b>"A" & “B”</b>” shows it'), $named(['<b>"A" & “B”</b>']));
+check('an empty title', $line('a gallery on the locked page “Untitled” shows it'), $named(['']));
+\craft\elements\Entry::$titleReadFails = true;
+check('titles unreadable: the unnamed wording', $line('a locked page’s gallery shows it'), $named(['About']));
+check('... and its plural', $line('locked pages’ galleries show it', 'Unlock those pages'), $named(['About', 'Team']));
+\craft\elements\Entry::$titleReadFails = false;
+
+$fresh();
+$lockedElsewhere(1);
+\craft\elements\Entry::make(90, 'pages', 'about')->title = 'About';
+\craft\elements\Entry::$titleReads = 0;
+$fpImages->importFromField($shared);
+$fpImages->folderWarnings();
+check('no message, no title query', [40, 0], [$folderOf(700), \craft\elements\Entry::$titleReads]);
+$library = '1/_library/team.jpg';
+\craft\db\Query::$tables[$syncs][0]['image_key'] = $library;
+$item    = ['key' => $library, 'url' => 'http://127.0.0.1/' . $library, 'filename' => 'team.jpg'];
+$first   = $fpImages->importUnfiled($item, true)['warning'];
+$fpImages->importUnfiled($item, true);
+check('a move that stays put names the page, read once', ['“team-jpg” wasn’t moved because a gallery on the locked page “About” shows it. Unlock that page, then sync with “Also import Unsorted files” ticked.', 1], [$first, \craft\elements\Entry::$titleReads]);
+$fresh();
+$lockedElsewhere(1);
+$put($new['key'], 'v0');
+\craft\elements\Entry::$blocks = [$galleryBlock($folderUid(40))];
+$setPrivate($fpImages, ['_folder' => $fpFolders->getFolderById(40)]);
+$fpImages->importUnfiled(['key' => '1/_library/held.jpg', 'url' => 'http://127.0.0.1/' . $new['key'], 'filename' => 'held.jpg'], true);
+check('a held download names the page', 'A gallery on the locked page “About” shows its folder. Unlock that page, then sync with “Also import Unsorted files” ticked.', $fpImages->getLastError());
+$fpImages->importFromField($new, folderPathOverride: 'contentiq/page/gallery');
+check('a file put elsewhere names the page', ['1 file isn’t in its usual folder because a gallery on the locked page “About” shows that folder. Unlock that page, then sync this one again.'], $fpImages->folderWarnings());
+$fresh();
+$lockedElsewhere(1);
+$fpSite->element(701, 'old-jpg', null, 40);
+\craft\db\Query::$tables[$syncs][] = ['id' => 90, 'element_id' => 701, 'image_key' => "{$s}#replaced-90"];
+$fpImages->setProtectedFolderIds([40]);
+check('an old copy that stays names the page', ['An old file stayed in this page’s gallery folder because a gallery on the locked page “About” shows that folder too. Unlock that page, then sync this one again.'], $fpImages->moveReplacedFromProtectedFolders(false));
+$fpImages->setProtectedFolderIds([]);
+unset(\craft\elements\Entry::$store[90]);
+$screens = file_get_contents(__DIR__ . '/../src/templates/_cp/result.twig') . file_get_contents(__DIR__ . '/../src/templates/_cp/sync-result.twig');
+check('wiring: neither report prints a warning raw, and the sidebar escapes its notes', [0, true], [preg_match('/(warning|failure|note)\w*\s*\|\s*raw/i', $screens), str_contains(file_get_contents(__DIR__ . '/../src/ContentIQImporter.php'), "data.notes.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')")]);
+
+echo "\nEvery page says its own failures\n";
+
+$prevPagePlugin = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
+$prevPageApp    = \Craft::$app;
+$deaf = new class extends \matrixcreate\contentiqimporter\services\ImageImportService {
+    public function prepare(string $volumeHandle, string $folderPath, bool $dryRun = false, bool $relocate = false, ?string $legacyFolderPath = null): void {}
+    public function importFromField(?array $imageField, bool $dryRun = false, ?string $folderPathOverride = null, ?int $maxBytes = null, bool $keepInPlace = false): ?array { return null; }
+};
+$pagePlugin = new class {
+    public object $nodes;
+    public object $images;
+    public object $imports;
+    public object $matrixBuilder;
+};
+$pagePlugin->nodes         = $sharedPlugin->nodes;
+$pagePlugin->images        = $deaf;
+$pagePlugin->imports       = $fakePlugin->imports;
+$pagePlugin->matrixBuilder = new \matrixcreate\contentiqimporter\services\MatrixBuilder();
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $pagePlugin;
+$gone     = ['key' => '1/9/gone.jpg', 'url' => 'http://127.0.0.1/gone.jpg'];
+$goneLine = \matrixcreate\contentiqimporter\services\MatrixBuilder::imageFailedWarning($gone);
+$ctaGone  = sharedCase($sharedContract, 0);
+$ctaGone['blocks'][0]['fields']['image'] = $gone;
+$says = fn (array $result) => count(array_filter($result['warnings'], fn ($w) => str_contains($w, '1/9/gone.jpg')));
+$svc  = newSharedService();
+check('two Call to Action pages with the same failing image: a line each', [1, 1], [$says($svc->importPage($ctaGone)), $says($svc->importPage($ctaGone))]);
+
+\Craft::$app = new class($prevPageApp) {
+    public object $entries;
+    public function __construct(private object $app)
+    {
+        $this->entries = new class {
+            public function getSectionByHandle(string $handle): object { return (object)['id' => 1, 'handle' => $handle]; }
+            public function getEntryTypeByHandle(string $handle): object
+            {
+                return new class {
+                    public int $id = 1;
+                    public function getFieldLayout(): ?\craft\models\FieldLayout { return null; }
+                };
+            }
+        };
+    }
+    public function __call(string $name, array $args): mixed { return $this->app->$name(...$args); }
+};
+$ordinary = ['document' => ['slug' => 'plain', 'title' => 'Plain', 'path' => ['Plain']], 'assets' => [$gone], 'blocks' => []];
+$first    = $svc->importPage($ordinary, true);
+check('an ordinary page, then a Call to Action page with the same failing image: a line each', [1, 1], [$says($first), $says($svc->importPage($ctaGone))]);
+check('... and two locked pages', [1, 1], [$says($svc->importPageAssetsOnly($ordinary)), $says($svc->importPageAssetsOnly($ordinary))]);
+$deaf->forgetFailureReports();
+check('an empty key is no key: two urls are two files', [true, true, false], [$deaf->claimFailureReport(['key' => '', 'url' => 'a']), $deaf->claimFailureReport(['key' => '', 'url' => 'b']), $deaf->claimFailureReport(['key' => '', 'url' => 'a'])]);
+check('... with neither, the line is never hidden', [true, true], [$deaf->claimFailureReport(['key' => '']), $deaf->claimFailureReport(['key' => ''])]);
+\Craft::$app = $prevPageApp;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevPagePlugin;
+
+$reset();
+$keyless = fn (string $n) => ['key' => '', 'url' => "http://127.0.0.1/{$n}.jpg", 'filename' => "{$n}.jpg"];
+check('locked page: picked images with empty keys are each counted', 2, $lockedSync(['blocks' => [$chosenBlock([$keyless('k1'), $keyless('k2')])], 'assets' => []] + $lockedData)['held']);
+
+echo "\nA locked gallery on the Replaced folder is said\n";
+
+$fresh();
+$lockedElsewhere(0);
+$fpSite->element(701, 'old-jpg', null, 40);
+\craft\db\Query::$tables[$syncs][] = ['id' => 90, 'element_id' => 701, 'image_key' => "{$s}#replaced-90"];
+$fpFolders->paths[77] = 'contentiq/page/gallery/Replaced';
+\craft\elements\Entry::$blocks[] = $galleryBlock($folderUid(77), 91);
+\craft\db\Query::$tables['{{%elements}}'][] = ['id' => 91, 'draftId' => null, 'revisionId' => null, 'dateDeleted' => null];
+\craft\db\Query::$tables['{{%contentiq_entry_syncs}}'][] = ['element_id' => 91, 'locked' => 1];
+$fpImages->setProtectedFolderIds([40]);
+check('the old file stays, and the report says so', [['An old file stayed in this page’s gallery folder because a locked page’s gallery shows its Replaced folder. Unlock that page, then sync this one again.'], 40], [$fpImages->moveReplacedFromProtectedFolders(false), $folderOf(701)]);
+\craft\elements\Entry::make(91, 'pages', 'about')->title = 'About';
+$fpImages->forgetLockedGalleries();
+check('... naming the page', ['An old file stayed in this page’s gallery folder because a gallery on the locked page “About” shows its Replaced folder. Unlock that page, then sync this one again.'], $fpImages->moveReplacedFromProtectedFolders(false));
+
+// Another page's gallery (90's, unlocked) shows folder 40, and this page filed into it.
+$fpImages->setProtectedFolderIds([]);
+$setPrivate($fpImages, ['_filedFolderIds' => [40 => true]]);
+$another = 'An old file stayed in another page’s gallery folder because a gallery on the locked page “About” shows its Replaced folder. Unlock that page, then sync this one again.';
+check('a folder only another page’s gallery shows: said so', [$another], $fpImages->moveReplacedFromProtectedFolders(false));
+// Both at once: this page's own gallery folder 50 as well.
+$fpFolders->paths[50] = 'contentiq/other';
+$fpFolders->paths[78] = 'contentiq/other/Replaced';
+$fpSite->element(702, 'mine-jpg', null, 50);
+$fpSite->element(703, 'mine-old-jpg', null, 50);
+\craft\db\Query::$tables[$syncs][] = ['id' => 91, 'element_id' => 702, 'image_key' => '1/340/mine.jpg'];
+\craft\db\Query::$tables[$syncs][] = ['id' => 92, 'element_id' => 703, 'image_key' => '1/340/mine.jpg#replaced-92'];
+\craft\elements\Entry::$blocks[] = $galleryBlock($folderUid(78), 91);
+$fpImages->forgetLockedGalleries();
+$fpImages->setProtectedFolderIds([50]);
+$setPrivate($fpImages, ['_filedFolderIds' => [40 => true]]);
+check('this page’s and another’s are kept apart', [str_replace('another page’s', 'this page’s', $another), $another], $fpImages->moveReplacedFromProtectedFolders(false));
+unset(\craft\elements\Entry::$store[91]);
+$setPrivate($fpImages, ['_filedFolderIds' => []]);
+$fpImages->setProtectedFolderIds([]);
+
+echo "\nA malformed page doesn’t stop the run\n";
+
+$reset();
+\craft\elements\Entry::make(90, 'pages', 'rowless');
+$broken = ['document' => ['slug' => 'broken', 'id' => 8, 'content_type' => ['not', 'text']]];
+$good   = ['document' => ['slug' => 'rowless', 'id' => 1]];
+check('the others are still matched', [90], $lockedImports->unsyncedMatchedEntryIds([$broken, $good]));
+
+echo "\nStaging saves the held pages; --force holds none\n";
+
+$stageRuns = new class extends \matrixcreate\contentiqimporter\services\SyncRunService {
+    public array $state = [];
+    public array $failed = [];
+    public function loadRun(int $id): SyncRun { return new SyncRun($id, 'api', 'staging', null, 'pending', [], [], null, null, null, null, 0, 0, null, null); }
+    public function olderActiveRun(int $excludeRunId): ?SyncRun { return null; }
+    public function stageRun(int $runId, array $plan): void {}
+    public function setState(int $runId, array $state): void { $this->state = $state; }
+    public function advance(int $runId, string $phase, ?string $step = null): void {}
+    public function setQueueJobId(int $runId, ?int $queueJobId): void {}
+    public function fail(int $runId, string $error): void { $this->failed[] = $error; }
+};
+$stagePlugin = new class extends \matrixcreate\contentiqimporter\ContentIQImporter {
+    public object $syncRuns;
+    public object $images;
+    public object $imports;
+    public object $assetRekey;
+    public object $locks;
+    public object $api;
+    public object $planner;
+};
+foreach ([
+    'syncRuns'   => $stageRuns,
+    'imports'    => $lockedImports,
+    'images'     => $fpImages,
+    'locks'      => new class {
+        public function applyLockState(?array $ids): void {}
+        public function setGlobalsLock(bool $locked): void {}
+        public function relockGlobals($m = null): void {}
+    },
+    'api'        => new class { public function fetchExport(): array { return ['success' => true, 'data' => []]; } },
+    'assetRekey' => new class {
+        public function run(bool $dryRun): ?string { return null; }
+        public function setAsideReplaced(bool $dryRun): ?string { return null; }
+    },
+    'planner'    => new class($good) {
+        public function __construct(private array $good) {}
+        public function plan(array $data): array { return ['pages' => [['payload' => $this->good], ['payload' => null]], 'state' => []]; }
+    },
+] as $name => $double) {
+    $stagePlugin->$name = $double;
+}
+$stageApp = \Craft::$app;
+\Craft::$app = new class($stageApp) {
+    public object $config;
+    public object $entries;
+    public function __construct(private object $app)
+    {
+        $this->config  = new class { public function getConfigFromFile(string $name): array { return []; } };
+        $this->entries = new class { public function getSectionByHandle(string $handle): ?object { return null; } };
+    }
+    public function getMutex(): object
+    {
+        return new class {
+            public function acquire($name, $timeout = 0): bool { return true; }
+            public function release($name): void {}
+        };
+    }
+    public function __call(string $name, array $args): mixed { return $this->app->$name(...$args); }
+};
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $stagePlugin;
+(new \matrixcreate\contentiqimporter\jobs\StageRunJob(['runId' => 7]))->execute(null);
+\Craft::$app = $stageApp;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevPagePlugin;
+check('the staged run carries the matched pages with no row', [[], [90]], [$stageRuns->failed, $stageRuns->state['heldEntryIds'] ?? null]);
+\craft\helpers\Queue::$pushed = [];
+
+require_once __DIR__ . '/../src/console/controllers/ImportController.php';
+$console = (new ReflectionClass(\matrixcreate\contentiqimporter\console\controllers\ImportController::class))->newInstanceWithoutConstructor();
+$heldBy  = function (bool $force, array $data) use ($console, $lockedImports): array {
+    $console->force = $force;
+
+    return callPrivate($console, '_heldEntryIds', [$data, $lockedImports]);
+};
+check('console: a batch and a single page hold the matched page; --force holds none', [[90], [90], []], [$heldBy(false, ['pages' => [$good]]), $heldBy(false, $good), $heldBy(true, ['pages' => [$good]])]);
+unset(\craft\elements\Entry::$store[90]);
+
+echo "\nOne title query for an Unsorted pass\n";
+
+$fresh();
+$lockedElsewhere(1);
+\craft\elements\Entry::make(90, 'pages', 'about')->title = 'About';
+$fpFolders->paths[40] = 'contentiq/page/gallery';
+$fpSite->element(701, 'two-jpg', null, 40);
+\craft\db\Query::$tables[$syncs] = [['id' => 1, 'element_id' => 700, 'image_key' => '1/_library/a.jpg'], ['id' => 2, 'element_id' => 701, 'image_key' => '1/_library/b.jpg']];
+\craft\elements\Entry::$titleReads = 0;
+$fpImages->forgetLockedGalleries();
+$unfiledWarnings = array_map(fn (string $n) => $lockedImports->importUnsortedFile(['key' => "1/_library/{$n}.jpg", 'url' => "http://127.0.0.1/{$n}.jpg", 'filename' => "{$n}.jpg", 'mime' => 'image/jpeg'])['warning'], ['a', 'b']);
+check('two blocked files, both named, one title query', [2, 1], [count(array_filter($unfiledWarnings, fn ($w) => str_contains((string)$w, '“About”'))), \craft\elements\Entry::$titleReads]);
+unset(\craft\elements\Entry::$store[90]);
+
+echo "\nAn image that isn’t moving costs no folder read\n";
+
+$fresh();
+$lockedElsewhere(0);
+\craft\db\Query::$joins = 0;
+$result = $fpImages->importFromField($shared, folderPathOverride: 'contentiq/page/gallery');
+check('already in its folder: reused, nothing read', [700, 0], [$result['id'], \craft\db\Query::$joins]);
+
+echo "\nA Call to Action page prepares its own images\n";
+
+$ctaPlugin = (object)['api' => $ciq, 'assetRekey' => $fpService, 'nodes' => $sharedPlugin->nodes, 'imports' => $fakePlugin->imports, 'images' => null];
+$prevCtaPlugin = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $ctaPlugin;
+$picture = ['key' => '1/9/cta.jpg', 'url' => 'http://127.0.0.1/1/9/cta.jpg', 'filename' => 'cta.jpg'];
+$ctaPage = sharedCase($sharedContract, 0);
+$ctaPage['blocks'][0]['fields']['image'] = $picture;
+check('the export sends no path for one', null, $ctaPage['document']['path']);
+// A worker that has prepared nothing.
+$worker = function () use ($ctaPlugin, $setPrivate): void {
+    $ctaPlugin->images = new ImageImportService();
+    $setPrivate($ctaPlugin->images, ['_privateUrlBypassLogged' => true]);
+};
+$ctaSync = function (?array $page = null, bool $dryRun = false) use ($ctaPage): array {
+    $svc = newSharedService();
+    (new ReflectionProperty(ImportService::class, '_config'))->setValue($svc, ['assetFolderStrategy' => 'sitemap', 'allowPrivateAssetUrls' => true]);
+    $result = $svc->importPage($page ?? $ctaPage, $dryRun);
+
+    return [$svc->saves[0]['values'] ?? [], $result, count($svc->saves)];
+};
+
+$reset();
+$put($picture['key'], 'v0');
+$worker();
+[$values, $result] = $ctaSync();
+check('first page of a fresh worker: the image is imported, into the base folder', [[500], 30, []], [$values['image'] ?? null, $folderOf(500), $result['warnings']]);
+$worker();
+[$values] = $ctaSync();
+check('... and an entry that has it keeps it', [[500], 1], [$values['image'] ?? null, $fpSite->saved]);
+check('no background in the payload: cleared, as before', [], $values['desktopBackgroundImage'] ?? null);
+
+$reset();
+$put($picture['key'], 'v0');
+$worker();
+$ctaPlugin->images->prepare('images', 'contentiq/page', relocate: true);
+$ctaSync();
+check('its folder is its own, whatever page came before', 30, $folderOf(500));
+
+$reset();
+$worker();
+$fpSite->downloadFails = true;
+[$values, $result] = $ctaSync();
+check('a failed download leaves the field alone, and says so', [false, [\matrixcreate\contentiqimporter\services\MatrixBuilder::imageFailedWarning($picture)]], [array_key_exists('image', $values), $result['warnings']]);
+$noUrl = $ctaPage;
+$noUrl['blocks'][0]['fields']['image'] = ['key' => $picture['key']];
+[$values, $result] = $ctaSync($noUrl);
+check('... so does an image with no address', [false, 1], [array_key_exists('image', $values), count($result['warnings'])]);
+$none = $ctaPage;
+$none['blocks'][0]['fields']['image'] = null;
+[$values] = $ctaSync($none);
+check('no image in the payload: cleared', [], $values['image'] ?? null);
+
+$reset();
+$put($picture['key'], 'v0');
+$fpFolders->paths = [10 => 'contentiq/page'];
+$worker();
+[, , $saves] = $ctaSync(dryRun: true);
+check('a dry run creates nothing', [[10 => 'contentiq/page'], 0, 0, []], [$fpFolders->paths, $fpSite->saved, $saves, \craft\elements\Asset::$store]);
+
+// Filed in another page's folder by an earlier run.
+$filedIn = function (int $folder) use ($reset, $put, $fpSite, $syncs, $picture): void {
+    $reset();
+    $put($picture['key'], 'v0');
+    $fpSite->element(700, 'cta-jpg', null, $folder);
+    \craft\db\Query::$tables[$syncs][] = ['id' => 70, 'element_id' => 700, 'image_key' => $picture['key']];
+};
+$filedIn(10);
+$worker();
+[$values] = $ctaSync();
+check('filed in another page’s folder: used where it is, under sitemap too', [[700], 10], [$values['image'] ?? null, $folderOf(700)]);
+$filedIn(40);
+\craft\elements\Entry::$blocks = [$galleryBlock($folderUid(40))];
+\craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [['element_id' => 90, 'locked' => 1]];
+$worker();
+[$values] = $ctaSync();
+check('... and so is one in a locked page’s gallery', [[700], 40], [$values['image'] ?? null, $folderOf(700)]);
+$reset();
+$put($picture['key'], 'v0');
+\craft\elements\Entry::$blocks = [$galleryBlock($folderUid(30))];
+\craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [['element_id' => 90, 'locked' => 1]];
+$worker();
+[$values, $result] = $ctaSync();
+check('... nor into one, and the report says where it went', [false, 1, $result['galleryWarnings']], [$folderOf(500) === 30, count($result['galleryWarnings']), $result['warnings']]);
+
+// Created first by the page that uses it, inside that page's preparation.
+$reset();
+$put($picture['key'], 'v0');
+$worker();
+$svc = newSharedService();
+(new ReflectionProperty(ImportService::class, '_config'))->setValue($svc, ['assetFolderStrategy' => 'sitemap', 'allowPrivateAssetUrls' => true]);
+callPrivate($svc, '_preparePageAssetTargets', [['document' => ['path' => ['Page']]], callPrivate($svc, '_getConfig'), false]);
+$hostResult = ['warnings' => []];
+callPrivate($svc, '_resolveSharedHostBlock', [$ctaPage['blocks'][0], &$hostResult, false]);
+check('created by a host page: the image goes to that page’s folder', [[500], 10, []], [$svc->saves[0]['values']['image'] ?? null, $folderOf(500), $hostResult['warnings']]);
+$svc->importPage($ctaPage);
+check('... and the Call to Action page’s own sync leaves it there', [[500], 10], [$svc->saves[1]['values']['image'] ?? null, $folderOf(500)]);
+// The same page locked: only its files are filed, and nothing moves.
+$lockedCtaSync = function (array $page) use ($ctaPlugin, $worker, $lockedImports): array {
+    $worker();
+    $ctaPlugin->imports = $lockedImports;
+
+    return $lockedImports->importPageAssetsOnly($page);
+};
+$ctaFiles = ['assets' => [$picture + ['folder' => 'Team']]] + $ctaPage;
+$filedIn(10);
+$out = $lockedCtaSync($ctaFiles);
+check('locked: a file Craft has stays where it is', [10, 0, 1, 0], [$folderOf(700), $out['pageAssets']['relocated'], $out['pageAssets']['reused'], $fpSite->saved]);
+$reset();
+$put($picture['key'], 'v0');
+$lockedCtaSync($ctaFiles);
+check('... and a new one goes to its ContentiQ folder under the asset folder', 'contentiq/team', $fpFolders->paths[$folderOf(500)]);
+$reset();
+$put($picture['key'], 'v0');
+$fpSite->element(700, 'cta-jpg', null, $fpFolders->ensureFolderByFullPathAndVolume('contentiq/team', null)->id);
+$out = $lockedCtaSync($ctaFiles);
+check('a file in a sub-folder with no key row is reused, not downloaded again', [1, 0], [$out['pageAssets']['reused'], $fpSite->saved]);
+
+// Replaced in ContentiQ: the old copy's row has been set aside.
+$filedIn(10);
+\craft\db\Query::$tables[$syncs][0]['image_key'] = "{$picture['key']}#replaced-70";
+$worker();
+[$values] = $ctaSync();
+check('a replaced image arrives as a new file, and the old one stays', [[500], 30, 10], [$values['image'] ?? null, $folderOf(500), $folderOf(700)]);
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevCtaPlugin;
+
+echo "\nFiles put elsewhere: folders are counted, not files\n";
+
+$putElsewhere = function (string $second) use ($fresh, $lockedElsewhere, $fpImages, $fpFolders, $galleryBlock, $folderUid, $put, $shared): array {
+    $lockedElsewhere(1);
+    $fresh();
+    $fpFolders->paths[50] = 'contentiq/other';
+    \craft\elements\Entry::$blocks[] = $galleryBlock($folderUid(50));
+
+    foreach (['1/340/m.jpg' => 'contentiq/page/gallery', '1/340/n.jpg' => $second] as $key => $folder) {
+        $put($key, 'v0');
+        $fpImages->importFromField(['key' => $key, 'url' => 'http://127.0.0.1/' . $key, 'filename' => basename($key)], folderPathOverride: $folder);
+    }
+
+    return $fpImages->folderWarnings();
+};
+check('two files meant for one folder: one folder', ['2 files aren’t in their usual folder because a locked page’s gallery shows that folder. Unlock that page, then sync this one again.'], $putElsewhere('contentiq/page/gallery'));
+check('two folders: two folders', ['2 files aren’t in their usual folders because a locked page’s gallery shows those folders. Unlock that page, then sync this one again.'], $putElsewhere('contentiq/other'));
+
+date_default_timezone_set($prevZone);
+
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevPlugin;
+\Craft::$app = $prevApp;
 
 // -----------------------------------------------------------------------------
 // A Call to Action page's images (1.47.1): the real ImageImportService, with
@@ -5557,6 +9151,7 @@ $ctaSite = new class {
     {
         return new class {
             public function getGeneral(): object { return (object)['devMode' => true]; }
+            public function getConfigFromFile(string $name): array { return []; }
         };
     }
 
@@ -5581,6 +9176,17 @@ $ctaSite = new class {
     public function getDb(): object
     {
         return new class {
+            public function columnExists(string $table, string $column): bool { return true; }
+
+            public function beginTransaction(): object
+            {
+                return new class {
+                    public function commit(): void {}
+                    public function rollBack(): void {}
+                    public function getIsActive(): bool { return false; }
+                };
+            }
+
             public function createCommand(): object
             {
                 return new class {
@@ -5602,7 +9208,10 @@ $ctaSite = new class {
     }
 };
 
-$ctaPlugin = (object)['nodes' => $sharedPlugin->nodes, 'imports' => $fakePlugin->imports, 'images' => null];
+$ctaPlugin = (object)['nodes' => $sharedPlugin->nodes, 'imports' => $fakePlugin->imports, 'images' => null, 'assetRekey' => new class {
+    public function forgetFingerprints(): void {}
+    public function fingerprintFor(string $key): ?array { return null; }
+}];
 $prevCtaPlugin = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
 \matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $ctaPlugin;
 
@@ -5614,6 +9223,9 @@ $ctaReset = function () use ($ctaSite): void {
     [$ctaSite->folders, $ctaSite->moves, $ctaSite->downloads, $ctaSite->downloadFails, $ctaSite->nextAsset] = [[], [], 0, false, 500];
     \craft\elements\Asset::$store = [];
     \craft\db\Query::$tables['{{%contentiq_asset_syncs}}'] = [];
+    // No gallery anywhere, whatever the tests above left.
+    [\craft\elements\Entry::$blocks, \craft\elements\Entry::$blockReadFails] = [[], false];
+    \craft\db\Query::$tables['{{%contentiq_entry_syncs}}'] = [];
 };
 // A worker that has prepared nothing.
 $ctaSync = function (?array $page = null) use ($ctaPage, $ctaPlugin): array {
@@ -5682,6 +9294,15 @@ $wrongVolume = function (?array $image, ?array $background) use ($ctaPage, $ctaP
     return [$result['success'], count($svc->saves)];
 };
 check('wrong volume, no image: imports as before', [true, 1], $wrongVolume(null, null));
+// A worker that synced a page before: none of its image target is left.
+$ctaPlugin->images = new \matrixcreate\contentiqimporter\services\ImageImportService();
+$ctaPlugin->images->prepare('images', 'contentiq/page-before');
+$svc = newSharedService();
+(new ReflectionProperty(ImportService::class, '_config'))->setValue($svc, ['assetVolume' => 'missing']);
+$bare = $ctaPage;
+$bare['blocks'][0]['fields']['image'] = null;
+$result = $svc->importPage($bare);
+check('... with nothing of the page before’s target, and no tidy', [true, null, null, false], [$result['success'], $ctaPlugin->images->getPreparedVolume(), $ctaPlugin->images->getPreparedFolderPath(), array_key_exists('galleryWarnings', $result)]);
 check('wrong volume with an image: the page fails, nothing saved', [false, 0], $wrongVolume($picture, null));
 check('... or with only a background image', [false, 0], $wrongVolume(null, $picture));
 

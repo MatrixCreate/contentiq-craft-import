@@ -10,10 +10,12 @@ use craft\helpers\Console;
 use craft\helpers\Queue as QueueHelper;
 use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\SyncQueueConfig;
+use matrixcreate\contentiqimporter\helpers\UnsortedFiles;
 use matrixcreate\contentiqimporter\jobs\FinaliseRunJob;
 use matrixcreate\contentiqimporter\jobs\ImportPagesJob;
 use matrixcreate\contentiqimporter\jobs\PostPassJob;
 use matrixcreate\contentiqimporter\jobs\StageRunJob;
+use matrixcreate\contentiqimporter\jobs\UnsortedFilesJob;
 use matrixcreate\contentiqimporter\models\SyncRun;
 use matrixcreate\contentiqimporter\services\SyncRunService;
 use yii\console\ExitCode;
@@ -26,6 +28,7 @@ use yii\console\ExitCode;
  *   php craft contentiq-importer/sync/run --wait
  *   php craft contentiq-importer/sync/run --file=export.json --wait
  *   php craft contentiq-importer/sync/run --unlock-all --wait
+ *   php craft contentiq-importer/sync/run --unsorted --wait
  *   php craft contentiq-importer/sync/resume 42
  *   php craft contentiq-importer/sync/prune --keep-days=30
  *
@@ -69,6 +72,12 @@ class SyncController extends Controller
     public bool $unlockAll = false;
 
     /**
+     * @var bool Also import Unsorted files (and the project's own folders in
+     *   ContentiQ), for this run only.
+     */
+    public bool $unsorted = false;
+
+    /**
      * @var int Runs older than this many days are pruned by `prune`.
      */
     public int $keepDays = 30;
@@ -88,6 +97,7 @@ class SyncController extends Controller
                 $options[] = 'file';
                 $options[] = 'wait';
                 $options[] = 'unlockAll';
+                $options[] = 'unsorted';
                 break;
             case 'resume':
                 $options[] = 'wait';
@@ -159,9 +169,21 @@ class SyncController extends Controller
             'unlockIds'     => $unlockIds,
             'unlockGlobals' => false,
             'newSelections' => [],
+            'unsorted'      => $this->unsorted,
             'file'          => $filePath,
             'dryRun'        => false,
         ];
+
+        // A run that died at the Unsorted files would otherwise stay "in
+        // progress" and refuse every sync after it.
+        $active = $service->hasActiveRun();
+
+        if ($active !== null
+            && $active->isStale(SyncQueueConfig::staleAfter())
+            && !$service->hasQueuedJob($active->queueJobId)
+        ) {
+            UnsortedFilesJob::closeStalled($active);
+        }
 
         $run = $service->createRun($source, $options, null, $filePath !== null ? basename($filePath) : 'sync');
 
@@ -372,6 +394,26 @@ class SyncController extends Controller
         }
 
         $this->stdout("Sync run #{$runId} done — status {$run->status}.\n", Console::FG_GREEN);
+
+        if (!empty($run->state['rekeyWarning'])) {
+            $this->stdout($run->state['rekeyWarning'] . "\n", Console::FG_YELLOW);
+        }
+
+        if (!empty($run->state['replacedWarning'])) {
+            $this->stdout($run->state['replacedWarning'] . "\n", Console::FG_YELLOW);
+        }
+
+        $unsorted = UnsortedFiles::report($run->state['unsorted'] ?? null);
+
+        if ($unsorted !== null) {
+            if ($unsorted['line'] !== null) {
+                $this->stdout($unsorted['line'] . "\n");
+            }
+
+            foreach (array_filter([$unsorted['warning'], ...$unsorted['failures'], ...$unsorted['notes']]) as $line) {
+                $this->stdout("  {$line}\n", Console::FG_YELLOW);
+            }
+        }
         return ExitCode::OK;
     }
 }

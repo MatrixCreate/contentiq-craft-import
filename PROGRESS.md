@@ -2,6 +2,13 @@
 
 Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Durable knowledge belongs in `docs/`, not accumulated here.
 
+## Moved and Unsorted files (2026-12-25, 1.48.0, NOT committed/tagged/released)
+
+- Schema 1.12.0: re-key from `GET assets/moved` at the start of every sync (`AssetRekeyService`, rules in `helpers/AssetRekey.php`); "Also import Unsorted files" (`unsorted` run option, `--unsorted`, `UnsortedFilesJob`, finalising step `unsorted`, rules in `helpers/UnsortedFiles.php`). Page pass no longer relocates page-less keys. No migration.
+- Docs: `docs/assets.md`, `docs/integration.md`, `docs/import-pipeline.md`, `docs/cp-and-widget.md`. Tests in `tests/run-transforms.php` (stubs only). Pending: end-to-end run on a real Craft site against ContentiQ 1.12.0.
+- Replaced files: `GET assets/fingerprints` after the re-key (`setAsideReplaced()`, `helpers/AssetFingerprint.php`); migration `m261225_000002` (schemaVersion 1.8.0) adds `source_sha256`. Docs: `docs/assets.md`, `docs/integration.md`. Stub tests only; needs a real import.
+- Second move: migration `m261225_000001` (schemaVersion 1.7.0, needs `craft up`) adds the re-key note to `contentiq_asset_syncs`; chain pairs skipped; a stopped run is closed only if the Unsorted job's lock is free; `sync/status` needs `contentiq-importer:sync`.
+
 ## Testimonials (2026-12-17, 1.46.0, NOT committed/tagged/released)
 
 - Schema 1.10.0 (T5a): `content_type: testimonials` pages -> ONE `testimonials`/`testimonial` entry keyed by page id in `contentiq_entry_syncs` (no table, no migration); `_importTestimonialPage()` ahead of Mappings, adoption skips a foreign-section entry, rating blank on create / untouched on update, quote escaped to CKEditor HTML; `collection_listing` of `testimonials` -> `testimonials` block (`testimonials_listing` in defaults); `skipped_pages` -> report warnings; capabilities in `ContentIQApiService::CAPABILITIES`. Pure rules in `helpers/Testimonials.php`.

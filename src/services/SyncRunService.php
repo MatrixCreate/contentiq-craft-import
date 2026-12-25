@@ -668,6 +668,34 @@ class SyncRunService extends Component
     }
 
     /**
+     * The entries this run has synced, which the lock step locks at the end.
+     * For the rest of the run their galleries don't count as locked.
+     *
+     * @param int $runId
+     * @return int[]
+     */
+    public function syncedEntryIds(int $runId): array
+    {
+        $rows = (new Query())
+            ->select(['entry_id', 'result'])
+            ->from('{{%contentiq_sync_pages}}')
+            ->where(['run_id' => $runId, 'status' => self::STATUS_IMPORTED])
+            ->all();
+
+        $ids = [];
+
+        foreach ($rows as $row) {
+            $result = $row['result'] !== null ? Json::decodeIfJson($row['result']) : null;
+
+            if ($row['entry_id'] !== null && is_array($result) && ($result['success'] ?? false) && empty($result['skippedLocked'])) {
+                $ids[] = (int)$row['entry_id'];
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
      * One page of a run's contentiq_sync_pages rows, in export position
      * order, with `result` decoded — what `actionSyncResult()` reads
      * instead of the assembled legacy `result` JSON blob, so the report

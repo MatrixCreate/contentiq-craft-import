@@ -231,11 +231,16 @@ class Install extends Migration
     private function _createAssetSyncsTable(): void
     {
         $this->createTable('{{%contentiq_asset_syncs}}', [
-            'id'          => $this->primaryKey(),
-            'image_key'   => $this->string(255)->notNull(),
-            'element_id'  => $this->integer()->notNull(),
-            'dateCreated' => $this->dateTime()->notNull(),
-            'dateUpdated' => $this->dateTime()->notNull(),
+            'id'                 => $this->primaryKey(),
+            'image_key'          => $this->string(255)->notNull(),
+            'element_id'         => $this->integer()->notNull(),
+            // Note of a re-key: the key it set, and the element it set it for.
+            'rekeyed_key'        => $this->string(255)->null(),
+            'rekeyed_element_id' => $this->integer()->null(),
+            // sha256 of the file as downloaded, to notice a replaced one.
+            'source_sha256'      => $this->string(64)->null(),
+            'dateCreated'        => $this->dateTime()->notNull(),
+            'dateUpdated'        => $this->dateTime()->notNull(),
         ]);
 
         $this->createIndex(null, '{{%contentiq_asset_syncs}}', ['image_key'], true);

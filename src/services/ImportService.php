@@ -15,6 +15,7 @@ use matrixcreate\contentiqimporter\helpers\AssetFolderPath;
 use matrixcreate\contentiqimporter\helpers\LinkHelper;
 use matrixcreate\contentiqimporter\helpers\SharedCta;
 use matrixcreate\contentiqimporter\helpers\Testimonials;
+use matrixcreate\contentiqimporter\helpers\UnsortedFiles;
 use matrixcreate\contentiqimporter\helpers\StructureOrder;
 use Throwable;
 use yii\base\Component;
@@ -240,6 +241,9 @@ class ImportService extends Component
     {
         $result = $this->_emptyResult();
 
+        // Every page says its own failures, whichever path imports it below.
+        ContentIQImporter::$plugin->images->forgetFailureReports();
+
         // Drop any previous page's asset-link map so a stale one can never
         // reach a render on an early-return path.
         ContentIQImporter::$plugin->nodes->setAssetKeys([]);
@@ -304,7 +308,7 @@ class ImportService extends Component
             // A Call to Action page is its own thing: ahead of getContentTypeRoute()/
             // Mappings, never the generic page/Matrix path.
             if ($contentType === SharedCta::CONTENT_TYPE) {
-                return $this->_importSharedCtaPage($data, $dryRun, $result);
+                return $this->_importSharedCtaPage($data, $config, $dryRun, $result);
             }
 
             // A Testimonials page is fixed-route too: it wins over any Mappings
@@ -351,6 +355,7 @@ class ImportService extends Component
             // Empty per-page folders first, so asset filing below finds them.
             $this->_ensurePageFolders($data, $assetTargets, $dryRun, $result);
 
+            $this->_setGalleryFolders($data, $assetTargets);
             $pageAssetsResult     = $this->_importPageAssets($data, $assetTargets, $dryRun);
             $result['pageAssets'] = $pageAssetsResult['pageAssets'];
             $result['pageFiles']  = $pageAssetsResult['pageFiles'];
@@ -509,6 +514,12 @@ class ImportService extends Component
                 $pageId,
             );
 
+            // Every block, hero, card, SEO and CTA image is in: old copies of
+            // replaced files leave the page's gallery folders.
+            // Kept apart too: the sidebar sync shows these.
+            $result['galleryWarnings'] = ContentIQImporter::$plugin->images->moveReplacedFromProtectedFolders($dryRun);
+            $result['warnings']        = array_merge($result['warnings'], $result['galleryWarnings']);
+
             // -----------------------------------------------------------------------
             // 11. Build the complete field values array.
             // -----------------------------------------------------------------------
@@ -608,6 +619,8 @@ class ImportService extends Component
                         $this->_recordBlockSyncMap($existing, $blockKeyConsumption, $matrixHandle);
                     }
 
+                    ContentIQImporter::$plugin->images->addRunEntry((int)$existing->id);
+
                     $result['entryId'] = $existing->id;
                     $result['success'] = true;
 
@@ -655,6 +668,8 @@ class ImportService extends Component
             if ($preserveBlockIdentity) {
                 $this->_recordBlockSyncMap($entry, $blockKeyConsumption, $matrixHandle);
             }
+
+            ContentIQImporter::$plugin->images->addRunEntry((int)$entry->id);
 
             $result['entryId'] = $entry->id;
             $result['success'] = true;
@@ -805,6 +820,63 @@ class ImportService extends Component
             ->slug(Db::escapeParam((string)$slug))
             ->status(null)
             ->one();
+    }
+
+    /**
+     * The entries this export matches that have no sync row. The run skips
+     * them as locked without ever writing a row, so their galleries are
+     * protected like a locked page's for the whole run. Resolve before the
+     * first page is filed, so the order of the pages makes no difference.
+     *
+     * One query for the sync rows and one for the entries they name; then
+     * findExistingEntry() only for pages not mapped to a live entry.
+     *
+     * @param array $pages Page payloads; anything else is ignored.
+     * @return int[]
+     */
+    public function unsyncedMatchedEntryIds(array $pages): array
+    {
+        $rows     = (new Query())->select(['element_id', 'contentiq_page_id'])->from('{{%contentiq_entry_syncs}}')->all();
+        $elements = array_map('intval', array_column($rows, 'element_id'));
+        $synced   = array_fill_keys($elements, true);
+        $live     = $elements === [] ? [] : array_fill_keys(array_map('intval', Entry::find()->id($elements)->status(null)->ids()), true);
+        $mapped   = [];
+
+        foreach ($rows as $row) {
+            if (($row['contentiq_page_id'] ?? null) !== null && isset($live[(int)$row['element_id']])) {
+                $mapped[(int)$row['contentiq_page_id']] = true;
+            }
+        }
+
+        $held = [];
+
+        foreach ($pages as $page) {
+            if (!is_array($page)) {
+                continue;
+            }
+
+            // Each on its own: a malformed page fails by itself when its turn
+            // comes, never the run here.
+            try {
+                // A Call to Action page resolves by its shared id, never by page id.
+                $byId = ($page['document']['content_type'] ?? null) !== SharedCta::CONTENT_TYPE;
+
+                if ($byId && isset($mapped[(int)($page['document']['id'] ?? 0)])) {
+                    continue;
+                }
+
+                $entry = $this->findExistingEntry($page);
+            } catch (Throwable $e) {
+                Craft::warning('ContentIQImporter: could not match a page to an entry: ' . $e->getMessage(), __METHOD__);
+                continue;
+            }
+
+            if ($entry !== null && !isset($synced[(int)$entry->id])) {
+                $held[(int)$entry->id] = true;
+            }
+        }
+
+        return array_keys($held);
     }
 
     /**
@@ -1120,9 +1192,12 @@ class ImportService extends Component
      * content — the assets-only path every "skip because locked" branch
      * (`SyncJob`, `CpController::actionRunImport()`, the CLI's `--force`
      * gate) runs instead of skipping the page outright. Asset filing never
-     * mutates entry fields, so it's exempt from the lock's whole reason for
-     * existing (see AGENTS.md's "whole-page replace, locks are the editor's
-     * defence" principle — that principle is about content, not assets).
+     * mutates entry fields, so it's exempt from the lock (see AGENTS.md's
+     * "whole-page replace, locks are the editor's defence" principle) — except
+     * where it would change the page: a folder-mode gallery shows every file in
+     * its folder, so nothing enters, leaves or moves inside a folder one of the
+     * page's galleries shows, in the export or in Craft. Those files are
+     * reported, and arrive once the page is unlocked and synced.
      *
      * Mirrors the page-asset step inside `importPage()`/
      * `_importCollectionChild()`, but is the ONLY thing that runs for a
@@ -1135,10 +1210,13 @@ class ImportService extends Component
      *
      * @param array $data   Decoded top-level JSON object for a single page.
      * @param bool  $dryRun If true, reports would-be counts without downloading.
+     * @param Entry|null $entry The locked page's entry, whose own galleries count too.
      * @return array{pageAssets: array{created: int, reused: int, relocated: int, failed: int}, pageFiles: array{created: int, reused: int, relocated: int, failed: int}, folders: array{created: int}, warnings: string[], assetIds: array<string, int>}
      */
-    public function importPageAssetsOnly(array $data, bool $dryRun = false): array
+    public function importPageAssetsOnly(array $data, bool $dryRun = false, ?Entry $entry = null): array
     {
+        ContentIQImporter::$plugin->images->forgetFailureReports();
+
         try {
             $config = $this->_getConfig();
 
@@ -1150,9 +1228,45 @@ class ImportService extends Component
             $folderResult = ['folders' => ['created' => 0], 'warnings' => []];
             $this->_ensurePageFolders($data, $assetTargets, $dryRun, $folderResult);
 
-            $assetsResult             = $this->_importPageAssets($data, $assetTargets, $dryRun);
+            $images   = ContentIQImporter::$plugin->images;
+            $warnings = [];
+
+            try {
+                $frozen = array_merge(
+                    $this->_resolveProtectedGalleryFolderIds(
+                        is_array($data['blocks'] ?? null) ? $data['blocks'] : [],
+                        $assetTargets['pageFolder'],
+                        $assetTargets['isSitemap'],
+                        true,
+                    ),
+                    $this->_shownGalleryFolderIds($data, $config, $entry),
+                );
+                $images->setFrozenFolderIds($frozen);
+            } catch (Throwable $e) {
+                // Not knowing what the page shows, file none of its images.
+                Craft::warning('ContentIQImporter: could not read a locked page’s galleries: ' . $e->getMessage(), __METHOD__);
+                $warnings[]     = 'This locked page’s images weren’t added because its galleries couldn’t be checked. Sync again to add them.';
+                $data['assets'] = [];
+                $data['linked_assets'] = array_filter(
+                    is_array($data['linked_assets'] ?? null) ? $data['linked_assets'] : [],
+                    fn ($item): bool => is_array($item) && !$this->_isImageItem($item),
+                );
+            }
+
+            $assetsResult = $this->_importPageAssets($data, $assetTargets, $dryRun);
+            // Plus the chosen gallery images, which only the page's blocks carry.
+            $held = $assetsResult['held'] += $this->_countNewGalleryImages($data, $dryRun);
+
+            if ($held > 0) {
+                $warnings[] = $held === 1
+                    ? '1 file wasn’t added because this page is locked. Unlock it and sync to add it.'
+                    : "{$held} files weren’t added because this page is locked. Unlock it and sync to add them.";
+            }
+
+            $warnings = array_merge($warnings, $images->folderWarnings());
+
             $assetsResult['folders']  = $folderResult['folders'];
-            $assetsResult['warnings'] = $this->_mergeProducerWarnings($data, array_merge($assetsResult['warnings'], $folderResult['warnings']));
+            $assetsResult['warnings'] = $this->_mergeProducerWarnings($data, array_merge($assetsResult['warnings'], $folderResult['warnings'], $warnings));
 
             return $assetsResult;
         } catch (Throwable $e) {
@@ -1171,6 +1285,54 @@ class ImportService extends Component
                 'assetIds'   => [],
             ];
         }
+    }
+
+    /**
+     * How many images picked in this export's galleries Craft doesn't have. A
+     * locked page's blocks aren't built, so nothing else would count them.
+     * Each file counts once, and one in the page's own file lists is left to
+     * _importPageAssets(). Nothing is downloaded or written.
+     *
+     * @param array $data Decoded top-level JSON object for a single page.
+     */
+    private function _countNewGalleryImages(array $data, bool $dryRun): int
+    {
+        $listed = [];
+
+        foreach (['assets', 'linked_assets'] as $list) {
+            foreach (is_array($data[$list] ?? null) ? $data[$list] : [] as $item) {
+                $id = is_array($item) ? ImageImportService::fileId($item) : '';
+
+                if ($id !== '') {
+                    $listed[$id] = true;
+                }
+            }
+        }
+
+        $new = [];
+
+        foreach (is_array($data['blocks'] ?? null) ? $data['blocks'] : [] as $block) {
+            if (!is_array($block) || ($block['type'] ?? '') !== 'image_gallery'
+                || ($block['fields']['source'] ?? null) === 'folder'
+                || !is_array($block['fields']['images'] ?? null)
+            ) {
+                continue;
+            }
+
+            foreach ($block['fields']['images'] as $image) {
+                if (!is_array($image) || empty($image['url'])) {
+                    continue;
+                }
+
+                $id = ImageImportService::fileId($image);
+
+                if (!isset($listed[$id]) && !ContentIQImporter::$plugin->images->hasImage($image, $dryRun)) {
+                    $new[$id] = true;
+                }
+            }
+        }
+
+        return count($new);
     }
 
     /**
@@ -1509,6 +1671,7 @@ class ImportService extends Component
         // Empty per-page folders first — see importPage()'s step 4.
         $this->_ensurePageFolders($data, $assetTargets, $dryRun, $result);
 
+        $this->_setGalleryFolders($data, $assetTargets);
         $pageAssetsResult     = $this->_importPageAssets($data, $assetTargets, $dryRun);
         $result['pageAssets'] = $pageAssetsResult['pageAssets'];
         $result['pageFiles']  = $pageAssetsResult['pageFiles'];
@@ -1614,6 +1777,10 @@ class ImportService extends Component
             $fieldValues = array_merge($fieldValues, $this->_resolveSeoFields($data['seo'], $config, $dryRun, $result));
         }
 
+        // As in importPage(): after the last of this page's images.
+        $result['galleryWarnings'] = ContentIQImporter::$plugin->images->moveReplacedFromProtectedFolders($dryRun);
+        $result['warnings']        = array_merge($result['warnings'], $result['galleryWarnings']);
+
         // Find existing entry — delegates to findExistingEntry(), the single
         // resolution path shared with importPage()'s main branch and SyncJob's
         // lock check, so the three never disagree about which entry a page maps to.
@@ -1697,6 +1864,8 @@ class ImportService extends Component
             // (may differ from config['matrixField'] — see 'blocksField').
             $this->_writeNestedActionButtons($existing, $pendingNestedButtons, $blockKeyConsumption, $targetMatrixHandle, $result);
 
+            ContentIQImporter::$plugin->images->addRunEntry((int)$existing->id);
+
             $result['entryId'] = $existing->id;
             $result['success'] = true;
 
@@ -1727,6 +1896,8 @@ class ImportService extends Component
         // Text block CTA buttons queued as CKEditor nested `actionButtons`
         // entries — see the matching call in the existing-entry branch above.
         $this->_writeNestedActionButtons($entry, $pendingNestedButtons, $blockKeyConsumption, $targetMatrixHandle, $result);
+
+        ContentIQImporter::$plugin->images->addRunEntry((int)$entry->id);
 
         $result['entryId'] = $entry->id;
         $result['success'] = true;
@@ -1925,6 +2096,63 @@ class ImportService extends Component
     }
 
     /**
+     * Imports one file from ContentiQ's `unfiled` list ("Also import Unsorted
+     * files") into its folder inside `assetFolder`, under both folder
+     * strategies. Images go to `assetVolume`, everything else to
+     * `documentVolume`, as a page's own files do.
+     *
+     * @param array $item The list's item.
+     * @return array{outcome: string, reason: string|null, warning: string|null}
+     *   `outcome` is `imported`, `here` or `failed`.
+     */
+    public function importUnsortedFile(array $item): array
+    {
+        $failed = static fn (string $reason): array => ['outcome' => 'failed', 'reason' => $reason, 'warning' => null];
+
+        // No key would mean a new copy on every sync.
+        if (empty($item['key']) || empty($item['url']) || !is_string($item['key']) || !is_string($item['url'])) {
+            return $failed('ContentiQ sent no address for it.');
+        }
+
+        // An optional field that isn't text is treated as not sent.
+        foreach (['filename', 'alt', 'mime', 'folder'] as $field) {
+            if (isset($item[$field]) && !is_string($item[$field])) {
+                unset($item[$field]);
+            }
+        }
+
+        $config  = $this->_getConfig();
+        $images  = ContentIQImporter::$plugin->images;
+        $isImage = $this->_isImageItem($item);
+        $path    = UnsortedFiles::folderPath((string)($config['assetFolder'] ?? 'contentiq'), $item['folder'] ?? null);
+
+        $images->setAllowPrivateAssetUrls((bool)($config['allowPrivateAssetUrls'] ?? false));
+        $images->setMaxVideoBytes((int)($config['maxVideoBytes'] ?? 200 * 1024 * 1024));
+
+        $volume = $isImage ? ($config['assetVolume'] ?? 'images') : ($config['documentVolume'] ?? 'documents');
+
+        try {
+            $isImage ? $images->prepare($volume, $path) : $images->prepareDocuments($volume, $path);
+        } catch (Throwable $e) {
+            Craft::warning('ContentIQImporter: could not prepare the folder for an Unsorted file: ' . $e->getMessage(), __METHOD__);
+
+            return $failed("Its folder couldn’t be made in the “{$volume}” volume.");
+        }
+
+        $result = $images->importUnfiled($item, $isImage);
+
+        if ($result === null) {
+            return $failed($images->getLastError() ?? 'It couldn’t be imported.');
+        }
+
+        return [
+            'outcome' => $result['reused'] ? 'here' : 'imported',
+            'reason'  => null,
+            'warning' => $result['warning'],
+        ];
+    }
+
+    /**
      * Loads and merges the contentiq config (project config + defaults).
      *
      * Cached after the first call — called once per PHP process.
@@ -2070,6 +2298,7 @@ class ImportService extends Component
      * @param array $data   Decoded top-level JSON object for a single page.
      * @param array $config Merged contentiq config.
      * @param bool  $dryRun If true, resolves folders read-only — no folder records created.
+     * @param bool  $mayMove False leaves every file Craft already has where it is.
      * @return array{pageFolder: string, isSitemap: bool, documentsReady: bool, warnings: string[]}
      */
     private function _preparePageAssetTargets(array $data, array $config, bool $dryRun, bool $mayMove = true): array
@@ -2253,7 +2482,8 @@ class ImportService extends Component
      * always null (see `ImageImportService::_importAsset()`), so the map
      * stays empty — no ids exist yet to hand to the renderer.
      *
-     * @return array{pageAssets: array{created: int, reused: int, relocated: int, failed: int}, pageFiles: array{created: int, reused: int, relocated: int, failed: int}, warnings: string[], assetIds: array<string, int>}
+     * @return array{pageAssets: array{created: int, reused: int, relocated: int, failed: int}, pageFiles: array{created: int, reused: int, relocated: int, failed: int}, warnings: string[], assetIds: array<string, int>, held: int}
+     *   `held` counts files a locked page's gallery folder didn't take; they are in no other count.
      */
     private function _importPageAssets(array $data, array $targets, bool $dryRun): array
     {
@@ -2267,6 +2497,7 @@ class ImportService extends Component
         $pageFiles  = $this->_emptyAssetCounts();
         $warnings   = $targets['warnings'];
         $assetIds   = [];
+        $held       = [];  // by key, so a file listed twice counts once
 
         foreach ($data['assets'] ?? [] as $asset) {
             if (!is_array($asset) || empty($asset['url'])) {
@@ -2282,7 +2513,9 @@ class ImportService extends Component
 
                 $result = $images->importFromField($asset, $dryRun, folderPathOverride: $folderOverride);
 
-                if ($result !== null) {
+                if (!empty($result['held'])) {
+                    $held[ImageImportService::fileId($asset) ?: count($held)] = true;
+                } elseif ($result !== null) {
                     $this->_tallyAssetResult($pageAssets, $result);
 
                     // Record the key → Craft asset id mapping for the inline-image
@@ -2301,11 +2534,15 @@ class ImportService extends Component
                     }
                 } else {
                     $pageAssets['failed']++;
-                    $warnings[] = 'Could not import page asset "' . $this->_pageAssetItemLabel($asset) . '" — see the Craft log for details.';
+                    if ($images->claimFailureReport($asset)) {
+                        $warnings[] = 'Could not import page asset "' . $this->_pageAssetItemLabel($asset) . '" — see the Craft log for details.';
+                    }
                 }
             } catch (Throwable $e) {
                 $pageAssets['failed']++;
-                $warnings[] = 'Could not import page asset "' . $this->_pageAssetItemLabel($asset) . '": ' . $e->getMessage();
+                if ($images->claimFailureReport($asset)) {
+                    $warnings[] = 'Could not import page asset "' . $this->_pageAssetItemLabel($asset) . '": ' . $e->getMessage();
+                }
                 Craft::warning('ContentIQImporter: page asset import failed: ' . $e->getMessage(), __METHOD__);
             }
         }
@@ -2325,7 +2562,9 @@ class ImportService extends Component
 
                     $result = $images->importFile($file, $dryRun, folderPathOverride: $folderOverride);
 
-                    if ($result !== null) {
+                    if (!empty($result['held'])) {
+                        $held[ImageImportService::fileId($file) ?: count($held)] = true;
+                    } elseif ($result !== null) {
                         $this->_tallyAssetResult($pageFiles, $result);
 
                         // files[] keys join the map too, so a link mark / button
@@ -2341,11 +2580,15 @@ class ImportService extends Component
                         }
                     } else {
                         $pageFiles['failed']++;
-                        $warnings[] = 'Could not import page file "' . $this->_pageAssetItemLabel($file) . '" — see the Craft log for details.';
+                        if ($images->claimFailureReport($file)) {
+                            $warnings[] = 'Could not import page file "' . $this->_pageAssetItemLabel($file) . '" — see the Craft log for details.';
+                        }
                     }
                 } catch (Throwable $e) {
                     $pageFiles['failed']++;
-                    $warnings[] = 'Could not import page file "' . $this->_pageAssetItemLabel($file) . '": ' . $e->getMessage();
+                    if ($images->claimFailureReport($file)) {
+                        $warnings[] = 'Could not import page file "' . $this->_pageAssetItemLabel($file) . '": ' . $e->getMessage();
+                    }
                     Craft::warning('ContentIQImporter: page file import failed: ' . $e->getMessage(), __METHOD__);
                 }
             }
@@ -2377,7 +2620,9 @@ class ImportService extends Component
                     ? $images->importFromField($item, $dryRun, keepInPlace: true)
                     : $images->importFile($item, $dryRun, keepInPlace: true);
 
-                if ($result !== null) {
+                if (!empty($result['held'])) {
+                    $held[ImageImportService::fileId($item) ?: count($held)] = true;
+                } elseif ($result !== null) {
                     $this->_tallyAssetResult($linkedAssets, $result);
 
                     if (!empty($item['key']) && $result['id'] !== null) {
@@ -2389,16 +2634,20 @@ class ImportService extends Component
                     }
                 } else {
                     $linkedAssets['failed']++;
-                    $warnings[] = 'Could not import linked file "' . $this->_pageAssetItemLabel($item) . '" — see the Craft log for details.';
+                    if ($images->claimFailureReport($item)) {
+                        $warnings[] = 'Could not import linked file "' . $this->_pageAssetItemLabel($item) . '" — see the Craft log for details.';
+                    }
                 }
             } catch (Throwable $e) {
                 $linkedAssets['failed']++;
-                $warnings[] = 'Could not import linked file "' . $this->_pageAssetItemLabel($item) . '": ' . $e->getMessage();
+                if ($images->claimFailureReport($item)) {
+                    $warnings[] = 'Could not import linked file "' . $this->_pageAssetItemLabel($item) . '": ' . $e->getMessage();
+                }
                 Craft::warning('ContentIQImporter: linked asset import failed: ' . $e->getMessage(), __METHOD__);
             }
         }
 
-        return ['pageAssets' => $pageAssets, 'pageFiles' => $pageFiles, 'linkedAssets' => $linkedAssets, 'warnings' => $warnings, 'assetIds' => $assetIds];
+        return ['pageAssets' => $pageAssets, 'pageFiles' => $pageFiles, 'linkedAssets' => $linkedAssets, 'warnings' => $warnings, 'assetIds' => $assetIds, 'held' => count($held)];
     }
 
     /**
@@ -2411,6 +2660,54 @@ class ImportService extends Component
     private function _isImageItem(array $item): bool
     {
         return str_starts_with(strtolower((string)($item['mime'] ?? '')), 'image/');
+    }
+
+    /**
+     * Tells the images service which folders this page's galleries show, before
+     * its files are filed. Folders are only looked up: one that doesn't exist
+     * yet holds nothing.
+     *
+     * @param array $data    Decoded top-level JSON object for a single page.
+     * @param array $targets From _preparePageAssetTargets().
+     * @return void
+     */
+    private function _setGalleryFolders(array $data, array $targets): void
+    {
+        $images = ContentIQImporter::$plugin->images;
+        // This page's own galleries never lock it out, sync row or not.
+        $images->setOwnEntry($this->findExistingEntry($data)?->id);
+
+        $galleryIds = $this->_resolveProtectedGalleryFolderIds(
+            is_array($data['blocks'] ?? null) ? $data['blocks'] : [],
+            $targets['pageFolder'],
+            $targets['isSitemap'],
+            true,
+        );
+
+        $images->setGalleryFolderIds($galleryIds);
+
+        if ($galleryIds === []) {
+            return;
+        }
+
+        $places    = [];
+        $folderIds = [];
+
+        foreach (is_array($data['assets'] ?? null) ? $data['assets'] : [] as $asset) {
+            if (!is_array($asset) || !is_string($asset['key'] ?? null) || $asset['key'] === '') {
+                continue;
+            }
+
+            // As _importPageAssets() files it.
+            $path = !empty($asset['folder'])
+                ? AssetFolderPath::withSubfolder($targets['pageFolder'], (string)$asset['folder'])
+                : $targets['pageFolder'];
+
+            $folderIds[$path] ??= (int)($images->resolveFolderByPath($path, true)?->id ?? 0);
+            $places[$asset['key']][] = $folderIds[$path];
+        }
+
+        $images->setListedPlaces($places);
     }
 
     /**
@@ -2488,6 +2785,38 @@ class ImportService extends Component
     }
 
     /**
+     * The folders the galleries on a page's entry show now. The export alone
+     * isn't enough: its gallery may have changed since the page was last
+     * synced, and an editor may have made their own.
+     *
+     * @param array      $data   Decoded top-level JSON object for a single page.
+     * @param array      $config Merged contentiq config.
+     * @param Entry|null $entry
+     * @return int[]
+     */
+    private function _shownGalleryFolderIds(array $data, array $config, ?Entry $entry): array
+    {
+        $images  = ContentIQImporter::$plugin->images;
+        $mapping = $entry !== null ? $images->getGalleryMapping() : null;
+
+        if ($mapping === null) {
+            return [];
+        }
+
+        $route   = $this->getContentTypeRoute($data['document']['content_type'] ?? null);
+        $handles = array_unique(array_filter([$config['matrixField'] ?? 'contentBlocks', $route['blocksField'] ?? null]));
+        $blocks  = [];
+
+        foreach ($handles as $handle) {
+            if ($entry->getFieldLayout()?->getFieldByHandle($handle) !== null) {
+                $blocks = array_merge($blocks, $entry->getFieldValue($handle)->status(null)->type($mapping['type'])->all());
+            }
+        }
+
+        return $images->galleryFolderIdsShownBy($blocks, $mapping);
+    }
+
+    /**
      * A human-readable label for a page asset/file item in a warning message
      * — prefers the ContentIQ `key` (stable, unique), falls back to
      * `filename`, then `'unknown'` for a genuinely malformed item.
@@ -2504,7 +2833,7 @@ class ImportService extends Component
             return 'unknown';
         }
 
-        return (string)($item['key'] ?? $item['filename'] ?? 'unknown');
+        return (string)(($item['key'] ?? '') ?: ($item['filename'] ?? '') ?: 'unknown');
     }
 
     /**
@@ -2572,6 +2901,7 @@ class ImportService extends Component
         $ogImageData = $seo['og_image'] ?? null;
         if (is_array($ogImageData) && !empty($ogImageData['url'])) {
             $imageResult = ContentIQImporter::$plugin->images->importFromField($ogImageData, $dryRun);
+            $this->_warnImageFailed($ogImageData, $imageResult, $dryRun, $result);
 
             // Item-level context (a Step A self-heal drop, or a relocation
             // whose physical file wasn't found) — non-fatal, but must reach
@@ -2630,6 +2960,7 @@ class ImportService extends Component
         $imageData = $card['image'] ?? null;
         if (is_array($imageData) && !empty($imageData['url'])) {
             $imageResult = ContentIQImporter::$plugin->images->importFromField($imageData, $dryRun);
+            $this->_warnImageFailed($imageData, $imageResult, $dryRun, $result);
 
             // Item-level context (a Step A self-heal drop, or a relocation
             // whose physical file wasn't found) — non-fatal, but must reach
@@ -2647,6 +2978,24 @@ class ImportService extends Component
         }
 
         return $cardValues;
+    }
+
+    /**
+     * A field image that didn't arrive is reported, once per file.
+     *
+     * @param array      $image       The wire image object.
+     * @param array|null $imageResult importFromField()'s return.
+     */
+    private function _warnImageFailed(array $image, ?array $imageResult, bool $dryRun, array &$result): void
+    {
+        // A failed download is null; anything else says for itself.
+        if ($dryRun || $imageResult !== null) {
+            return;
+        }
+
+        if (ContentIQImporter::$plugin->images->claimFailureReport($image)) {
+            $result['warnings'][] = MatrixBuilder::imageFailedWarning($image);
+        }
     }
 
     /**
@@ -2910,6 +3259,7 @@ class ImportService extends Component
         // desktopImage — primary image.
         if (isset($fields['image']) && is_array($fields['image']) && !empty($fields['image']['url'])) {
             $imageResult = ContentIQImporter::$plugin->images->importFromField($fields['image'], $dryRun);
+            $this->_warnImageFailed($fields['image'], $imageResult, $dryRun, $result);
 
             // Item-level context (a Step A self-heal drop, or a relocation
             // whose physical file wasn't found) — non-fatal, but must reach
@@ -2926,6 +3276,7 @@ class ImportService extends Component
         // mobileImage — optional mobile-specific hero image.
         if (isset($fields['mobile_image']) && is_array($fields['mobile_image']) && !empty($fields['mobile_image']['url'])) {
             $imageResult = ContentIQImporter::$plugin->images->importFromField($fields['mobile_image'], $dryRun);
+            $this->_warnImageFailed($fields['mobile_image'], $imageResult, $dryRun, $result);
 
             if (!empty($imageResult['warning'])) {
                 $result['warnings'][] = $imageResult['warning'];
@@ -3249,6 +3600,7 @@ class ImportService extends Component
             }
 
             $imageResult = ContentIQImporter::$plugin->images->importFromField($item, $dryRun);
+            $this->_warnImageFailed($item, $imageResult, $dryRun, $result);
 
             if (!empty($imageResult['warning'])) {
                 $result['warnings'][] = $imageResult['warning'];
@@ -4373,13 +4725,21 @@ class ImportService extends Component
      *
      * The title follows the ContentIQ page title. Whole-page replace: image,
      * background image and buttons are cleared when absent from the payload.
+     * An image that IS in the payload but didn't arrive leaves the entry's as
+     * it was.
+     *
+     * Syncing one never moves a file Craft already has, locked or not: the host
+     * page files a carried image in its own folder, and the two would pass it
+     * back and forth. A file Craft doesn't have is downloaded into the base
+     * asset folder (on a locked page, into its ContentiQ folder inside it).
      *
      * @param array $data   Decoded single-page export.
+     * @param array $config Merged contentiq config.
      * @param bool  $dryRun If true, resolve and report without writing.
      * @param array $result Result skeleton from importPage().
      * @return array
      */
-    private function _importSharedCtaPage(array $data, bool $dryRun, array $result): array
+    private function _importSharedCtaPage(array $data, array $config, bool $dryRun, array $result): array
     {
         $result['contentType']  = SharedCta::CONTENT_TYPE;
         $result['sectionLabel'] = 'Calls to Action';
@@ -4418,37 +4778,42 @@ class ImportService extends Component
         $result['entryId']    = $existingId;
 
         // This page's own image target, never whatever the page before left.
-        // No relocation: the host page files the file in its own folder, so a
-        // file Craft has is used where it is.
-        // Only with an image to import: without one the volume isn't needed.
-        if (is_array($block['fields']['image'] ?? null) || is_array($block['fields']['background_image'] ?? null)) {
-            $config = $this->_getConfig();
-            $images = ContentIQImporter::$plugin->images;
-            $images->setAllowPrivateAssetUrls((bool)($config['allowPrivateAssetUrls'] ?? false));
-            $images->setMaxVideoBytes((int)($config['maxVideoBytes'] ?? 200 * 1024 * 1024));
-            $images->prepare($config['assetVolume'] ?? 'images', $config['assetFolder'] ?? 'contentiq', $dryRun);
+        $prepared = true;
+
+        try {
+            $this->_preparePageAssetTargets($data, $config, $dryRun, mayMove: false);
+        } catch (Throwable $e) {
+            // Without an image in the payload the page doesn't need a target.
+            if (is_array($block['fields']['image'] ?? null) || is_array($block['fields']['background_image'] ?? null)) {
+                throw $e;
+            }
+
+            // A failed prepare() leaves the page before's state in place.
+            ContentIQImporter::$plugin->images->reset();
+            $prepared = false;
+            Craft::warning('ContentIQImporter: no image target for a Call to Action page without an image: ' . $e->getMessage(), __METHOD__);
         }
 
         $values = $this->_buildCtaContentValues($block, $dryRun, $result);
 
-        // Whole-page replace: an absent image/button clears what is there. An
-        // image in the payload that didn't arrive leaves the field as it was.
+        // Whole-page replace: an absent image/button clears what is there.
         foreach (['image' => 'image', 'desktopBackgroundImage' => 'background_image'] as $handle => $key) {
             $image = $block['fields'][$key] ?? null;
 
             if (!is_array($image)) {
                 $values[$handle] ??= [];
-            } elseif (!isset($values[$handle]) && !$dryRun) {
-                $label   = (string)(($image['key'] ?? '') ?: ($image['filename'] ?? '') ?: ($image['url'] ?? ''));
-                $warning = 'Could not import image "' . $label . '" — see the Craft log for details.';
-
-                if (!in_array($warning, $result['warnings'], true)) {
-                    $result['warnings'][] = $warning;
-                }
+            } elseif (empty($image['url']) && !$dryRun) {
+                $result['warnings'][] = MatrixBuilder::imageFailedWarning($image + ['url' => '']);
             }
         }
 
         $values['actionButtons'] ??= [];
+
+        // What a locked page's gallery kept out, as on any other page.
+        if ($prepared) {
+            $result['galleryWarnings'] = ContentIQImporter::$plugin->images->moveReplacedFromProtectedFolders($dryRun);
+            $result['warnings']        = array_merge($result['warnings'], $result['galleryWarnings']);
+        }
 
         if ($dryRun) {
             // Remember what the real run would create, so a link-only host
@@ -5020,6 +5385,7 @@ class ImportService extends Component
         $imageData = $fields['image'] ?? null;
         if (is_array($imageData) && !empty($imageData['url'])) {
             $imageResult = ContentIQImporter::$plugin->images->importFromField($imageData, $dryRun);
+            $this->_warnImageFailed($imageData, $imageResult, $dryRun, $result);
 
             // Item-level context (a Step A self-heal drop, or a relocation
             // whose physical file wasn't found) — non-fatal, but must reach
@@ -5038,6 +5404,7 @@ class ImportService extends Component
         $bgImageData = $fields['background_image'] ?? null;
         if (is_array($bgImageData) && !empty($bgImageData['url'])) {
             $bgResult = ContentIQImporter::$plugin->images->importFromField($bgImageData, $dryRun);
+            $this->_warnImageFailed($bgImageData, $bgResult, $dryRun, $result);
 
             if (!empty($bgResult['warning'])) {
                 $result['warnings'][] = $bgResult['warning'];

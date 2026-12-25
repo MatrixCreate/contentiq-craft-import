@@ -1336,7 +1336,7 @@ class MatrixBuilder extends Component
             if (!is_array($asset) || empty($asset['url'])) {
                 $this->_warnings[] = 'Text & Media video block has no video file — the video was left empty.';
             } else {
-                $ids = $this->_handleImage('videoAsset', $asset, $imageReport, $dryRun)['videoAsset'];
+                $ids = $this->_handleImage('videoAsset', $asset, $imageReport, $dryRun, false)['videoAsset'];
 
                 if ($ids === [] && !$dryRun) {
                     $name = (string)($asset['filename'] ?? $asset['key'] ?? $asset['url']);
@@ -1354,7 +1354,7 @@ class MatrixBuilder extends Component
             if (!$hasNested('alternativePosterImage')) {
                 $this->_warnOnce("Text & Media video: the {$block} field has no 'alternativePosterImage' field; video poster images were skipped.");
             } else {
-                $posterIds = $this->_handleImage('alternativePosterImage', $poster, $imageReport, $dryRun)['alternativePosterImage'];
+                $posterIds = $this->_handleImage('alternativePosterImage', $poster, $imageReport, $dryRun, false)['alternativePosterImage'];
 
                 if ($posterIds === [] && !$dryRun) {
                     $this->_warnings[] = 'Text & Media video poster image could not be imported — the video was left without a poster.';
@@ -1663,9 +1663,10 @@ class MatrixBuilder extends Component
      * @param mixed  $value
      * @param array  &$imageReport
      * @param bool   $dryRun
+     * @param bool   $warn False when the caller words its own failure warning.
      * @return array<string, int[]>
      */
-    private function _handleImage(string $handle, mixed $value, array &$imageReport, bool $dryRun): array
+    private function _handleImage(string $handle, mixed $value, array &$imageReport, bool $dryRun, bool $warn = true): array
     {
         if (!is_array($value) || empty($value['url'])) {
             return [$handle => []];
@@ -1686,7 +1687,41 @@ class MatrixBuilder extends Component
             return [$handle => $result['id'] !== null ? [$result['id']] : []];
         }
 
+        if ($warn && !$dryRun) {
+            $this->_warnImageFailed($value);
+        }
+
         return [$handle => []];
+    }
+
+    /**
+     * The field is written without the image, so the report must say so.
+     *
+     * @param array $image The wire image object.
+     */
+    private function _warnImageFailed(array $image): void
+    {
+        // Once per file, not per line of text: the page's own file list may
+        // have reported it already.
+        if (!ContentIQImporter::$plugin->images->claimFailureReport($image)) {
+            return;
+        }
+
+        $warning = self::imageFailedWarning($image);
+        Craft::warning($warning, __METHOD__);
+        $this->_warnings[] = $warning;
+    }
+
+    /**
+     * The report line for a field image that couldn't be imported.
+     *
+     * @param array $image The wire image object.
+     */
+    public static function imageFailedWarning(array $image): string
+    {
+        $label = (string)(($image['key'] ?? '') ?: ($image['filename'] ?? '') ?: $image['url']);
+
+        return 'Could not import image "' . $label . '" — see the Craft log for details.';
     }
 
     /**
@@ -1729,8 +1764,11 @@ class MatrixBuilder extends Component
                     if ($result['id'] !== null) {
                         $ids[] = $result['id'];
                     }
+                } elseif (!$dryRun) {
+                    $this->_warnImageFailed($img);
                 }
             } catch (\Throwable $e) {
+                $this->_warnImageFailed($img);
                 \Craft::warning('ContentIQ: failed to import custom image "' . ($img['key'] ?? '') . '": ' . $e->getMessage(), __METHOD__);
             }
         }

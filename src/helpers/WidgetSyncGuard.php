@@ -3,8 +3,8 @@
 namespace matrixcreate\contentiqimporter\helpers;
 
 /**
- * Pure decision for the sidebar widget sync: did importPage() actually write
- * the entry?
+ * Pure decisions for the sidebar widget sync: did importPage() actually write
+ * the entry, and what does the widget show afterwards?
  *
  * importPage() can return `success: true` WITHOUT writing (a locked page, a
  * Testimonial adopted into the wrong section, an incomplete payload, an
@@ -21,6 +21,18 @@ class WidgetSyncGuard
 {
     // Public Methods
     // =========================================================================
+
+    /**
+     * What the widget shows under Notes after a sync that wrote the entry: the
+     * run's warnings, each once, then ContentiQ's block notes. For the screen
+     * only; the stored notes stay ContentiQ's own.
+     *
+     * @param string[] $warnings The importPage() result's `warnings`.
+     */
+    public static function shownNotes(array $warnings, string $notes): string
+    {
+        return implode("\n\n", array_filter([...array_unique($warnings), $notes]));
+    }
 
     /**
      * The JSON response for a skipped result, or null when the import wrote

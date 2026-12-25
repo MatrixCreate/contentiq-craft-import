@@ -190,8 +190,92 @@ class ContentIQApiService extends Component
         }
     }
 
+    /**
+     * `GET assets/moved` (schema 1.12.0) — the re-key's list. Short timeouts:
+     * it must never delay a sync for long.
+     *
+     * @param int $timeout
+     * @param int $connectTimeout
+     * @return array{configured: bool, success: bool, status: int, data: mixed, error: string|null, retryAfter: int|null}
+     */
+    public function fetchMovedAssets(int $timeout = 15, int $connectTimeout = 5): array
+    {
+        return $this->_getFeed('assets/moved', [], $timeout, $connectTimeout);
+    }
+
+    /**
+     * `GET assets/fingerprints` (schema 1.12.0) — the sha256 of what is at
+     * each key now. Timeouts as for the moved list.
+     *
+     * @param int $timeout
+     * @param int $connectTimeout
+     * @return array{configured: bool, success: bool, status: int, data: mixed, error: string|null, retryAfter: int|null}
+     */
+    public function fetchAssetFingerprints(int $timeout = 15, int $connectTimeout = 5): array
+    {
+        return $this->_getFeed('assets/fingerprints', [], $timeout, $connectTimeout);
+    }
+
+    /**
+     * `GET assets/unfiled?after={id}` (schema 1.12.0) — one page of the files
+     * on no page.
+     *
+     * @param int $after The last file id already done; 0 for the first page.
+     * @return array{configured: bool, success: bool, status: int, data: mixed, error: string|null, retryAfter: int|null}
+     */
+    public function fetchUnfiledAssets(int $after): array
+    {
+        return $this->_getFeed('assets/unfiled', $after > 0 ? ['after' => $after] : [], 30, 10);
+    }
+
     // Private Methods
     // =========================================================================
+
+    /**
+     * A GET for the three asset feeds, whose callers need the status code: a 404
+     * is an older ContentiQ, a 429 is worth waiting for. Never throws.
+     *
+     * @return array{configured: bool, success: bool, status: int, data: mixed, error: string|null, retryAfter: int|null}
+     */
+    private function _getFeed(string $path, array $query, int $timeout, int $connectTimeout): array
+    {
+        $settings = ContentIQImporter::$plugin->getSettings();
+
+        $url = rtrim(App::parseEnv($settings->contentiqUrl), '/');
+        $key = App::parseEnv($settings->apiKey);
+
+        $failure = ['configured' => true, 'success' => false, 'status' => 0, 'data' => null, 'error' => null, 'retryAfter' => null];
+
+        if ($url === '' || $key === '') {
+            return ['configured' => false, 'error' => 'ContentiQ API is not configured.'] + $failure;
+        }
+
+        try {
+            $response = Craft::createGuzzleClient()->request('GET', "{$url}/api/v1/{$path}", [
+                RequestOptions::HEADERS         => ['Accept' => 'application/json', 'Authorization' => "Bearer {$key}"],
+                RequestOptions::QUERY           => $query,
+                RequestOptions::TIMEOUT         => $timeout,
+                RequestOptions::CONNECT_TIMEOUT => $connectTimeout,
+            ]);
+
+            $data = json_decode($response->getBody()->getContents(), true);
+
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                return ['status' => $response->getStatusCode(), 'error' => 'ContentiQ returned invalid JSON.'] + $failure;
+            }
+
+            return ['success' => true, 'status' => $response->getStatusCode(), 'data' => $data] + $failure;
+        } catch (GuzzleException $e) {
+            $response = $e instanceof \GuzzleHttp\Exception\RequestException ? $e->getResponse() : null;
+            $retry    = $response?->getHeaderLine('Retry-After') ?? '';
+
+            return [
+                'status'     => $response?->getStatusCode() ?? 0,
+                'error'      => 'API request failed: ' . $e->getMessage(),
+                'retryAfter' => ctype_digit($retry) ? (int)$retry : null,
+            ] + $failure;
+        }
+    }
 
     /**
      * Performs an authenticated GET request and decodes the JSON response.

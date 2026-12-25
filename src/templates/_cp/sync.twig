@@ -245,6 +245,22 @@
             </div>
         </div>
 
+        {# Unsorted files — off every time the screen loads, for that run only.
+           autocomplete="off" stops the browser restoring an earlier tick. #}
+        <div class="pane" style="border-radius:8px; margin-bottom:24px; padding:0;">
+            <div style="padding:12px 24px;">
+                <label style="display:flex; align-items:flex-start; gap:10px; cursor:pointer;">
+                    <input type="checkbox" id="contentiq-unsorted-cb" autocomplete="off">
+                    <span>
+                        <strong>{{ 'Also import Unsorted files'|t('contentiq-importer') }}</strong>
+                        <span class="light" style="display:block; font-size:12px; margin-top:2px;">
+                            {{ 'Files that aren’t on a page: Unsorted, and the project’s own folders in ContentiQ. For this sync only.'|t('contentiq-importer') }}
+                        </span>
+                    </span>
+                </label>
+            </div>
+        </div>
+
         {# Bottom control block — mirrors the top control block so a long
            entries list doesn't force a scroll back to the top to sync,
            INCLUDING its idle/loading/error states (both blocks toggle in
@@ -358,11 +374,29 @@
             }
             if (btnHintEl) {
                 if (selected === 0) {
-                    btnHintEl.textContent = 'No entries selected — nothing will be synced.';
+                    btnHintEl.textContent = emptySelectionHint();
                 } else {
                     btnHintEl.textContent = selected + ' ' + (selected === 1 ? 'entry' : 'entries') + ' will be updated.';
                 }
             }
+        }
+
+        // What still happens with no entry ticked.
+        function emptySelectionHint() {
+            var globals = document.getElementById('contentiq-globals-cb');
+            var unsorted = document.getElementById('contentiq-unsorted-cb');
+
+            if (globals && globals.checked && unsorted && unsorted.checked) {
+                return 'No entries selected — only globals and Unsorted files will be synced.';
+            }
+            if (globals && globals.checked) {
+                return 'No entries selected — only globals will be synced.';
+            }
+            if (unsorted && unsorted.checked) {
+                return 'No entries selected — only Unsorted files will be imported.';
+            }
+
+            return 'No entries selected — nothing will be synced.';
         }
 
         // ----- Master / per-pane "Select all" checkboxes -----
@@ -493,6 +527,11 @@
             });
         }
 
+        ['contentiq-globals-cb', 'contentiq-unsorted-cb'].forEach(function(id) {
+            var box = document.getElementById(id);
+            if (box) box.addEventListener('change', updateSummary);
+        });
+
         // Initial state.
         updateSummary();
         refreshAllSelectAlls();
@@ -546,6 +585,9 @@
             // Globals consent — checked = sync (unlock) this run.
             var globalsCb = document.getElementById('contentiq-globals-cb');
             formData.append('unlockGlobals', globalsCb && globalsCb.checked ? '1' : '0');
+
+            var unsortedCb = document.getElementById('contentiq-unsorted-cb');
+            formData.append('unsorted', unsortedCb && unsortedCb.checked ? '1' : '0');
 
             fetch(Craft.getActionUrl('contentiq-importer/cp/run-sync'), {
                 method: 'POST',

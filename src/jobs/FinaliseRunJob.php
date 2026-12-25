@@ -6,10 +6,12 @@ use Craft;
 use craft\db\Query;
 use craft\helpers\Db;
 use craft\helpers\Json;
+use craft\helpers\Queue as QueueHelper;
 use craft\i18n\Translation;
 use craft\queue\BaseJob;
 use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\SyncQueueConfig;
+use matrixcreate\contentiqimporter\helpers\UnsortedFiles;
 use matrixcreate\contentiqimporter\models\SyncRun;
 use matrixcreate\contentiqimporter\services\SyncRunService;
 use Throwable;
@@ -19,9 +21,10 @@ use yii\queue\RetryableJobInterface;
  * Fourth and final job in the batched sync pipeline — phase `finalising`,
  * stepped and resumable via `run.step`.
  *
- * Runs the four `finalising` sub-steps in order — `ack` (acknowledge
+ * Runs the `finalising` sub-steps in order — `ack` (acknowledge
  * genuinely-written pages back to ContentIQ), `globals` (drift check +
- * consented import), `lock` (the auto-lock upsert loop), `report` (assemble
+ * consented import), `lock` (the auto-lock upsert loop), `unsorted` (only when
+ * asked for: hands off to UnsortedFilesJob, which hands back), `report` (assemble
  * the legacy `result` JSON and finish the run) — advancing `run.step` after
  * each so a retry resumes at the failed step rather than redoing completed
  * work.
@@ -44,6 +47,7 @@ class FinaliseRunJob extends BaseJob implements RetryableJobInterface
         SyncRun::STEP_ACK,
         SyncRun::STEP_GLOBALS,
         SyncRun::STEP_LOCK,
+        SyncRun::STEP_UNSORTED,
         SyncRun::STEP_REPORT,
     ];
 
@@ -124,6 +128,27 @@ class FinaliseRunJob extends BaseJob implements RetryableJobInterface
                     case SyncRun::STEP_LOCK:
                         $this->_runLockStep($service);
                         $service->touch($this->runId);
+                        break;
+
+                    case SyncRun::STEP_UNSORTED:
+                        // Its own batched job, only when asked for. It comes
+                        // back to this job at `report`.
+                        if (empty($run->options['unsorted']) || !empty($state['unsorted']['done'])) {
+                            break;
+                        }
+
+                        try {
+                            $jobId = QueueHelper::push(new UnsortedFilesJob(['runId' => $this->runId]), null, 0, UnsortedFilesJob::TTR);
+                            $service->setQueueJobId($this->runId, $jobId !== null ? (int)$jobId : null);
+
+                            return;
+                        } catch (Throwable $e) {
+                            // Never fails the run: report without them.
+                            Craft::error('ContentIQImporter: could not queue the Unsorted files — ' . $e->getMessage(), __METHOD__);
+                            $state['unsorted'] = ['done' => true, 'warning' => 'The Unsorted files weren’t imported.'];
+                            $service->setState($this->runId, $state);
+                        }
+
                         break;
 
                     case SyncRun::STEP_REPORT:
@@ -254,6 +279,8 @@ class FinaliseRunJob extends BaseJob implements RetryableJobInterface
                 'drift'   => $drift,
             ];
         }
+
+        $plugin->images->forgetLockedGalleries($plugin->syncRuns->syncedEntryIds($this->runId), $run->state['heldEntryIds'] ?? []);
 
         $globalsReport          = $plugin->globals->import($globals, dryRun: false);
         $globalsReport['drift'] = $drift;
@@ -457,6 +484,18 @@ class FinaliseRunJob extends BaseJob implements RetryableJobInterface
             $hasWarnings = true;
         }
 
+        $state        = $service->getState($this->runId);
+        $rekeyWarning = $state['rekeyWarning'] ?? null;
+        $replacedWarning = $state['replacedWarning'] ?? null;
+        $unsorted     = UnsortedFiles::report($state['unsorted'] ?? null);
+
+        if ($rekeyWarning !== null
+            || $replacedWarning !== null
+            || ($unsorted !== null && ($unsorted['failures'] || $unsorted['notes'] || $unsorted['warning']))
+        ) {
+            $hasWarnings = true;
+        }
+
         if ($hasErrors) {
             $status = 'errors';
         } elseif ($hasWarnings) {
@@ -468,9 +507,12 @@ class FinaliseRunJob extends BaseJob implements RetryableJobInterface
         $service->setImageCount($this->runId, $totalImages);
 
         $service->finish($this->runId, $status, [
-            'pages'      => $pageResults,
-            'globals'    => $globalsReport,
-            'ackWarning' => $ackWarning,
+            'pages'        => $pageResults,
+            'globals'      => $globalsReport,
+            'ackWarning'   => $ackWarning,
+            'rekeyWarning' => $rekeyWarning,
+            'replacedWarning' => $replacedWarning,
+            'unsorted'     => $unsorted,
         ]);
     }
 }

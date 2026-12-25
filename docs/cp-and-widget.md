@@ -125,6 +125,13 @@ never-imported pages to actually pull in.
 
 ---
 
+**"Also import Unsorted files"** sits under the globals box. It is never
+pre-ticked (`autocomplete="off"`) and applies to that run only (`options.unsorted`;
+`--unsorted` on `sync/run`). The progress label is "Importing Unsorted files…",
+and the report shows the counts line, any failures by name, and the re-key
+warning when the check for moved files failed. The check for replaced files has
+its own warning (`replacedWarning`), shown the same way.
+
 ## Status polling, the progress bar, and Resume
 
 Once a run is queued, `sync.twig` polls `sync/status` (`CpController::actionSyncStatus()`) on an interval until the run leaves `pending`. The JSON shape:
@@ -138,6 +145,10 @@ Once a run is queued, `sync.twig` polls `sync/status` (`CpController::actionSync
 - **`counts`** — `SyncRunService::counts($runId)`: `total`, `pending`, `imported`, `skipped`, `failed`, `postpassDone`, `acked`, `locked` — row counts straight off `contentiq_sync_pages`, live for a still-running run.
 - **`progress`** — `{ done, total }` during the `importing` phase, `null` otherwise (`CpController::_importProgress()`). Counted in *selected* pages, not rows: the run stages a row for every exported page — locked and deselected ones included — and `ImportPagesJob` only marks those `skipped_*` as it reaches them, so raw row counts showed "Importing page 2 of 2" for a run where one of two pages was selected. `total` is the rows not yet skipped minus the pending rows `SyncRunService::forecastPendingSkips()` predicts will be (page id mapped to a locked entry, or deselected with no mapping at all); `done` is the rows already imported or failed, clamped to `total`. The forecast mirrors the job's own checks but not `findExistingEntry()`'s slug/homepage fallbacks, so it's an estimate — hence the clamps.
 - **`progressLabel`** — a short server-computed string (`CpController::_progressLabel()`) like "Importing page 37 of 412" or "Locking synced entries…", built from `phase`/`step`/`progress`.
+The action needs `contentiq-importer:sync`: it can finish or fail a stopped
+run, and only the Sync button, Resume and the upload's redirect (all needing
+that permission) start the screen polling.
+
 - **`stale`** — `true` only on the one poll that just detected and failed a stalled run (see "Staleness" in [import-pipeline.md](import-pipeline.md#staleness)); every subsequent poll of that same (now `failed`) run reports `stale: false` again, since by then it's a normal terminal failure with its own error message.
 
 **The progress bar** (`#sync-progress-bar`/`#sync-progress-bar-bottom`, two copies — top and bottom of the screen, kept in lockstep) fills from a percentage the JS derives client-side: `importing` uses `progress.done / progress.total` (selected pages, see above — never `counts`, which include rows the job will skip); `postpass`/`finalising` show a fixed high percentage (there's no cheap per-row postpass/finalise progress to compute); `staging` shows a low fixed percentage (the whole export is being decoded, nothing to count yet).
@@ -256,6 +267,11 @@ the widget looks the title up server-side by element id before returning an
 error response.
 
 ---
+
+**Warnings in the sidebar.** After a sync that wrote the entry, the widget
+shows every warning from the result under Notes, each once, above ContentiQ's
+block notes (`WidgetSyncGuard::shownNotes()`). They are shown only: the stored
+notes stay ContentiQ's. Card reference and link sweep warnings are only logged.
 
 ## Lock semantics tying widget and Sync screen together
 

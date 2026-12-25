@@ -29,7 +29,7 @@ class SyncRun
     /** Running the card-reference / link-sweep / redirect post-passes. */
     public const PHASE_POSTPASS = 'postpass';
 
-    /** Ack, globals, auto-lock, report — see the STEP_* constants. */
+    /** Ack, globals, auto-lock, Unsorted files, report — see the STEP_* constants. */
     public const PHASE_FINALISING = 'finalising';
 
     /** Terminal — completed (with or without warnings). */
@@ -50,6 +50,9 @@ class SyncRun
     /** finalising sub-step: the auto-lock upsert loop. */
     public const STEP_LOCK = 'lock';
 
+    /** finalising sub-step: UnsortedFilesJob, only when the person asked. */
+    public const STEP_UNSORTED = 'unsorted';
+
     /** finalising sub-step: assembling the legacy `result` report JSON. */
     public const STEP_REPORT = 'report';
 
@@ -64,7 +67,7 @@ class SyncRun
      *   `phase === PHASE_FINALISING`.
      * @param string $status Legacy report status: `success`|`warnings`|`errors`|`pending`.
      * @param array $options Captured at request time (`unlockIds`,
-     *   `unlockGlobals`, `newSelections`, `dryRun`), applied at job execution.
+     *   `unlockGlobals`, `newSelections`, `unsorted`, `dryRun`), applied at job execution.
      * @param array $state Run-scoped facts that must survive job boundaries
      *   (`globalCtaClaimed`, `homepageSlug`, `structureId`, `sectionHandle`,
      *   `pulledAt`, counters — see CRAFT-IMPORT-QUEUE-SPEC.md §3.4).
@@ -136,6 +139,28 @@ class SyncRun
     public function isTerminal(): bool
     {
         return in_array($this->phase, self::TERMINAL_PHASES, true);
+    }
+
+    /**
+     * Whether the run's heartbeat is older than `$seconds`. No heartbeat, or
+     * one that can't be read, is not stale.
+     *
+     * @param int $seconds
+     * @return bool
+     */
+    public function isStale(int $seconds): bool
+    {
+        if ($this->heartbeat === null || $this->heartbeat === '') {
+            return false;
+        }
+
+        try {
+            $updated = new \DateTime($this->heartbeat, new \DateTimeZone('UTC'));
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return (new \DateTime('now', new \DateTimeZone('UTC')))->getTimestamp() - $updated->getTimestamp() >= $seconds;
     }
 
     // Private Methods

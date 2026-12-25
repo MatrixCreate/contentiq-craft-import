@@ -2,6 +2,36 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.48.0 - 2026-12-25
+
+### Added
+
+- **Also import Unsorted files**: a tick box on the Sync screen, and `--unsorted` on `sync/run`. Files that aren’t on a page (Unsorted, and the project’s own folders in ContentiQ) are imported after the pages, each into its folder inside the asset folder, under both folder strategies. It is off unless asked for, and only for that sync. The report counts them (for example "Unsorted files: 12 imported, 3 already here, 1 failed") and names each failure. Size limits are the same as for page files, and Craft’s allowed file types apply.
+- With the box ticked, files that aren’t on a page and are already in Craft move to the folder ContentiQ places them in. This happens on sites with one flat asset folder too, and to a file an editor has moved in Craft. Links on the site still work, because they point at the file itself, but the file’s own public web address changes.
+
+### Fixed
+
+- A file moved or renamed in ContentiQ after it was imported is no longer downloaded a second time. At the start of every sync (the Sync screen, the console commands and the entry sidebar) the importer asks ContentiQ which files moved, and changes the key it has stored. A copy that might be of a different file is left alone.
+- A picture or other file replaced in ContentiQ now arrives on the next sync of its page. Before, the site kept showing the old one. The new file comes in as a new asset. The old one stays in the library, so pages you haven’t synced don’t change. This covers a replaced file, a file deleted and uploaded again under the same name, and a name used again after a rename.
+- In a folder that an Image Gallery shows, the old copy moves into a `Replaced` sub-folder once the new one is there, so the gallery shows the new one and the old file’s address changes. This happens when the gallery’s own page is synced while unlocked, or when another page’s new copy of the file lands in that folder, and after a failed download the old picture stays until a later sync.
+- A locked page’s Image Gallery folders no longer change until the page is unlocked and synced. New pictures added to a gallery’s folder in ContentiQ no longer reach a locked page (before, they appeared straight away), and no sync moves a file into or out of a folder that a locked page’s gallery shows. The report names the locked page. A page that ContentiQ doesn’t have, such as a copy made by hand in Craft, doesn’t hold a folder. Another page’s new file meant for such a folder goes elsewhere (usually that page’s own folder), and a file from Unsorted is left out. The report says when this happens. The locked page’s other files are still imported. Pages synced in the same run don’t count as locked for that run. Global images keep out of such a folder too, and the report says so.
+- A page image that can’t be imported (in a block, the hero, a card, a Call to Action or the SEO image) now adds a warning to the page, once for each file. Before, the field was left empty without one.
+- A locked page now says how many images picked in its galleries weren’t added.
+- A file that can’t be moved to its folder is now in the page’s warnings.
+- A file that is already in Craft under the same name is only reused if it is newer than the file in ContentiQ. An older one stays in Craft, and ContentiQ’s file is imported beside it. If a gallery shows that folder, the older one moves to a `Replaced` sub-folder, so its address changes.
+- The entry sidebar’s Sync now shows the sync’s warnings under Notes, including images and files that couldn’t be imported.
+- A Call to Action page’s report says when a locked page’s gallery kept a new file out of the asset folder. Its sync still never moves an image it uses. The one file it can move is the old copy of a replaced image, when an unlocked gallery shows the folder the new copy lands in.
+- A file that belongs to no page stays where it first landed: a page that shows it no longer moves it into its own folder.
+
+### Notes
+
+- Needs ContentiQ's 1.12.0 export. With an older ContentiQ a sync works as before, and ticking the box says the files can't be sent.
+- Run `craft up`: the plugin migrations add three columns to `contentiq_asset_syncs`, which let a file that moves a second time keep its copy and record what each file was when it was downloaded. Until they have run, a file may be imported again as a second copy.
+- Files imported before this release have no such record, so they are judged by date. A file that changed in ContentiQ after Craft got it is imported once more, as are some that were moved there. Each leaves one spare copy in the library.
+- A file that Craft had before ContentiQ did gets ContentiQ’s copy once, the next time its page is synced. Alt text and the focal point set on the old asset no longer show on that page.
+- Preview counts a replaced file as reused. The sync imports the new one.
+- A picture edited or replaced in Craft is left alone, unless that file is also replaced in ContentiQ.
+
 ## 1.47.1 - 2026-12-25
 
 ### Fixed

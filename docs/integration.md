@@ -25,6 +25,14 @@ An empty `$pageIds` to `ackPages()` is a no-op — no request is made, so caller
 
 Both GET helpers share one private method, `_get()` (`src/services/ContentIQApiService.php:168`), which does the actual Guzzle call and JSON decode.
 
+**The three asset feeds (schema 1.12.0)** are read with the same key and send no
+capabilities header: `GET assets/moved` and then `GET assets/fingerprints`
+(both every sync, 15s timeout) and
+`GET assets/unfiled?after={id}` (only "Also import Unsorted files", 100 a page).
+A 404 from either of the first two is an older ContentiQ and is silent; any other failure is one
+warning on the report and the sync carries on. All v1 routes share 60 requests a
+minute; the Unsorted job waits out a 429. See [assets.md](assets.md#moved-and-unsorted-files-export-1120-1480).
+
 ## Auth: Bearer key with embedded project slug
 
 The API key has the shape `ciq_{project-slug}_{32chars}`. The Craft side never stores a separate `projectSlug` setting — there is no such field on `Settings` (`src/models/Settings.php`) or in `config/contentiq.php`'s merged defaults (`src/services/ImportService.php:1094`). The whole key is sent as the Bearer token on every request; the ContentiQ server parses the slug out of it and resolves the project from that — this plugin doesn't need to know or send the slug anywhere in a URL.

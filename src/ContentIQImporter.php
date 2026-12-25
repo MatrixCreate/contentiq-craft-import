@@ -17,6 +17,7 @@ use craft\helpers\UrlHelper;
 use craft\services\UserPermissions;
 use matrixcreate\contentiqimporter\models\Settings;
 use matrixcreate\contentiqimporter\services\CardsService;
+use matrixcreate\contentiqimporter\services\AssetRekeyService;
 use matrixcreate\contentiqimporter\services\ContentIQApiService;
 use matrixcreate\contentiqimporter\services\GlobalsImportService;
 use matrixcreate\contentiqimporter\services\ImageImportService;
@@ -56,7 +57,7 @@ class ContentIQImporter extends Plugin
     // =========================================================================
 
     /** @var string */
-    public const VERSION = '1.47.1';
+    public const VERSION = '1.48.0';
 
     // Static Properties
     // =========================================================================
@@ -80,7 +81,7 @@ class ContentIQImporter extends Plugin
     /**
      * @var string
      */
-    public string $schemaVersion = '1.6.0';
+    public string $schemaVersion = '1.8.0';
 
     // Public Methods
     // =========================================================================
@@ -96,6 +97,7 @@ class ContentIQImporter extends Plugin
 
         $this->setComponents([
             'api' => ContentIQApiService::class,
+            'assetRekey' => AssetRekeyService::class,
             'cards' => CardsService::class,
             'globals' => GlobalsImportService::class,
             'images' => ImageImportService::class,

@@ -22,12 +22,14 @@ use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\SharedCta;
 use matrixcreate\contentiqimporter\helpers\SyncQueueConfig;
 use matrixcreate\contentiqimporter\helpers\TempFileSafety;
+use matrixcreate\contentiqimporter\helpers\UnsortedFiles;
 use matrixcreate\contentiqimporter\helpers\Testimonials;
 use matrixcreate\contentiqimporter\helpers\WidgetSyncGuard;
 use matrixcreate\contentiqimporter\jobs\FinaliseRunJob;
 use matrixcreate\contentiqimporter\jobs\ImportPagesJob;
 use matrixcreate\contentiqimporter\jobs\PostPassJob;
 use matrixcreate\contentiqimporter\jobs\StageRunJob;
+use matrixcreate\contentiqimporter\jobs\UnsortedFilesJob;
 use matrixcreate\contentiqimporter\models\SyncRun;
 use matrixcreate\contentiqimporter\services\ContentIQApiService;
 use matrixcreate\contentiqimporter\services\SyncRunService;
@@ -875,14 +877,22 @@ class CpController extends Controller
         // run in the same request, same as the pre-pipeline behaviour of
         // just letting the next click through once the old one timed out.
         if ($active !== null) {
-            if ($this->_isRunStale($active) && !$service->hasQueuedJob($active->queueJobId)) {
-                $service->fail($active->id, 'Stale run failed when a new sync started');
-                ContentIQImporter::$plugin->locks->relockGlobals('Stale run failed when a new sync started');
-            } else {
+            // Stopped at the Unsorted files: the pages are done, so the run
+            // is finished, never failed.
+            $stalled = $this->_isRunStale($active) && !$service->hasQueuedJob($active->queueJobId)
+                ? UnsortedFilesJob::closeStalled($active)
+                : UnsortedFilesJob::STALL_ALIVE;
+
+            if ($stalled === UnsortedFilesJob::STALL_ALIVE) {
                 return $this->asJson([
                     'success' => false,
                     'error'   => 'A sync is already in progress — wait for it to finish.',
                 ]);
+            }
+
+            if ($stalled === UnsortedFilesJob::STALL_OTHER) {
+                $service->fail($active->id, 'Stale run failed when a new sync started');
+                ContentIQImporter::$plugin->locks->relockGlobals('Stale run failed when a new sync started');
             }
         }
 
@@ -920,6 +930,8 @@ class CpController extends Controller
             'unlockIds'     => $unlockIds,
             'unlockGlobals' => $unlockGlobals,
             'newSelections' => $newSelections,
+            // "Also import Unsorted files": this run only, never remembered.
+            'unsorted'      => (bool)$request->getBodyParam('unsorted', false),
             'file'          => null,
             'dryRun'        => false,
         ], Craft::$app->getUser()->getId(), 'sync');
@@ -951,6 +963,9 @@ class CpController extends Controller
     public function actionSyncStatus(): Response
     {
         $this->requireAcceptsJson();
+        // It can finish or fail a stopped run, and only actions that need this
+        // permission start the screen polling.
+        $this->requirePermission('contentiq-importer:sync');
 
         $runId   = (int)Craft::$app->getRequest()->getRequiredQueryParam('runId');
         $service = ContentIQImporter::$plugin->syncRuns;
@@ -958,6 +973,16 @@ class CpController extends Controller
 
         if ($run === null) {
             return $this->asJson(['status' => 'unknown']);
+        }
+
+        // A run that died at the Unsorted files is finished here, then reads
+        // as done below — its pages are already imported and acknowledged.
+        $stalled = !$run->isTerminal() && $this->_isRunStale($run) && !$service->hasQueuedJob($run->queueJobId)
+            ? UnsortedFilesJob::closeStalled($run)
+            : null;
+
+        if ($stalled === UnsortedFilesJob::STALL_CLOSED) {
+            $run = $service->loadRun($runId) ?? $run;
         }
 
         // Terminal — `done` (legacy runs included: the migration backfilled
@@ -984,7 +1009,7 @@ class CpController extends Controller
         // spin on 'pending' forever. A false positive only ever surfaces an
         // error message the user can Resume past, so this stays deliberately
         // generous, same reasoning as the pre-pipeline staleness fallback.
-        if ($this->_isRunStale($run) && !$service->hasQueuedJob($run->queueJobId)) {
+        if ($stalled === UnsortedFilesJob::STALL_OTHER) {
             $message = 'Sync did not complete — the queue worker may not be running.';
             $service->fail($runId, $message);
             ContentIQImporter::$plugin->locks->relockGlobals($message);
@@ -1116,7 +1141,10 @@ class CpController extends Controller
                 'result' => [
                     'pages'      => $pages,
                     'globals'    => $run->state['globalsReport'] ?? null,
-                    'ackWarning' => $run->state['ackWarning'] ?? null,
+                    'ackWarning'   => $run->state['ackWarning'] ?? null,
+                    'rekeyWarning' => $run->state['rekeyWarning'] ?? null,
+                    'replacedWarning' => $run->state['replacedWarning'] ?? null,
+                    'unsorted'     => UnsortedFiles::report($run->state['unsorted'] ?? null),
                 ],
             ],
             'running'    => !$run->isTerminal(),
@@ -1225,6 +1253,7 @@ class CpController extends Controller
         // ImportService::beginRun()) so it never inherits state from a
         // previous run in the same PHP process.
         ContentIQImporter::$plugin->imports->beginRun();
+        ContentIQImporter::$plugin->images->forgetLockedGalleries();
 
         // Enforce the lock server-side. The sidebar Sync button is disabled
         // client-side when locked, but that's advisory only — a stale page or a
@@ -1373,8 +1402,20 @@ class CpController extends Controller
             return $this->asJson(['success' => false, 'error' => 'ContentiQ returned invalid JSON.']);
         }
 
+        // Re-key moved files, then set aside replaced ones, as every sync does.
+        $rekeyWarning = ContentIQImporter::$plugin->assetRekey->run(interactive: true);
+        $replacedWarning = ContentIQImporter::$plugin->assetRekey->setAsideReplaced(interactive: true);
+
         // Run the import pipeline (no dry-run).
         $result = ContentIQImporter::$plugin->imports->importPage($data, dryRun: false);
+
+        if ($rekeyWarning !== null) {
+            $result['warnings'][] = $rekeyWarning;
+        }
+
+        if ($replacedWarning !== null) {
+            $result['warnings'][] = $replacedWarning;
+        }
 
         if (!$result['success']) {
             // Fix D1: importPage() above may have attempted to write content —
@@ -1527,7 +1568,10 @@ class CpController extends Controller
             result:     [$result],
         );
 
-        return $this->asJson(['success' => true, 'syncedAt' => $syncedAt, 'notes' => $notes]);
+        // The widget shows `notes`, so the warnings go there too.
+        $shownNotes = WidgetSyncGuard::shownNotes($result['warnings'] ?? [], $notes);
+
+        return $this->asJson(['success' => true, 'syncedAt' => $syncedAt, 'notes' => $shownNotes]);
     }
 
     /**
@@ -1757,19 +1801,7 @@ class CpController extends Controller
      */
     private function _isRunStale(SyncRun $run): bool
     {
-        if ($run->heartbeat === null || $run->heartbeat === '') {
-            return false;
-        }
-
-        try {
-            $updated = new \DateTime($run->heartbeat, new \DateTimeZone('UTC'));
-        } catch (\Throwable $e) {
-            return false;
-        }
-
-        $ageSeconds = (new \DateTime('now', new \DateTimeZone('UTC')))->getTimestamp() - $updated->getTimestamp();
-
-        return $ageSeconds >= SyncQueueConfig::staleAfter();
+        return $run->isStale(SyncQueueConfig::staleAfter());
     }
 
     /**
@@ -1828,6 +1860,7 @@ class CpController extends Controller
                 SyncRun::STEP_ACK     => 'Acknowledging imported pages…',
                 SyncRun::STEP_GLOBALS => 'Importing globals…',
                 SyncRun::STEP_LOCK    => 'Locking synced entries…',
+                SyncRun::STEP_UNSORTED => 'Importing Unsorted files…',
                 default                => 'Finalising…',
             },
             default => 'Working…',

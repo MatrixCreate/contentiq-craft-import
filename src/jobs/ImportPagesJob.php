@@ -225,8 +225,10 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
         // run's own persisted state (§3.4) — beginRun() must run first, or
         // it would wipe out what restoreRunState() just set.
         $plugin->imports->beginRun();
-
+        // The worker may still hold an earlier run's list.
+        $plugin->assetRekey->forgetFingerprints();
         $run = $service->loadRun($this->runId);
+        $plugin->images->forgetLockedGalleries($service->syncedEntryIds($this->runId), $run->state['heldEntryIds'] ?? []);
         $plugin->imports->restoreRunState($run->state ?? []);
 
         $this->_slugToEntryId = $service->slugToEntryIdMap($this->runId);
@@ -389,8 +391,9 @@ class ImportPagesJob extends BaseBatchedJob implements RetryableJobInterface
             if ($isLocked) {
                 // Asset filing never touches entry content, so it's exempt
                 // from the lock — file this page's assets[]/files[] even
-                // though nothing else runs for it.
-                $assetsOnly = $importService->importPageAssetsOnly($payload);
+                // though nothing else runs for it. Its gallery folders are
+                // left as they are.
+                $assetsOnly = $importService->importPageAssetsOnly($payload, entry: $existingEntry);
 
                 $lockedWarnings = array_merge(['Skipped — entry is locked.'], $assetsOnly['warnings']);
 

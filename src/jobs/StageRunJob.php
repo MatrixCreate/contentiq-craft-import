@@ -9,6 +9,7 @@ use craft\queue\BaseJob;
 use matrixcreate\contentiqimporter\ContentIQImporter;
 use matrixcreate\contentiqimporter\helpers\SyncQueueConfig;
 use matrixcreate\contentiqimporter\models\SyncRun;
+use matrixcreate\contentiqimporter\services\AssetRekeyService;
 use matrixcreate\contentiqimporter\services\SyncRunService;
 use Throwable;
 use yii\queue\RetryableJobInterface;
@@ -125,6 +126,24 @@ class StageRunJob extends BaseJob implements RetryableJobInterface
                 return;
             }
 
+            // Before globals and pages, which look files up by key. It never
+            // throws; the try is so nothing here can reach the catch below,
+            // which fails the run.
+            try {
+                $rekeyWarning = $plugin->assetRekey->run((bool)($run->options['dryRun'] ?? false));
+            } catch (Throwable $e) {
+                Craft::warning('ContentIQImporter: re-key failed — ' . $e->getMessage(), __METHOD__);
+                $rekeyWarning = AssetRekeyService::WARNING;
+            }
+
+            // Then replaced files, under the keys the re-key has just set.
+            try {
+                $replacedWarning = $plugin->assetRekey->setAsideReplaced((bool)($run->options['dryRun'] ?? false));
+            } catch (Throwable $e) {
+                Craft::warning('ContentIQImporter: replaced-file check failed — ' . $e->getMessage(), __METHOD__);
+                $replacedWarning = AssetRekeyService::REPLACED_WARNING;
+            }
+
             $plan = $plugin->planner->plan($decoded);
             unset($decoded); // Free the whole decoded export before pushing on — §3.2.
 
@@ -138,9 +157,16 @@ class StageRunJob extends BaseJob implements RetryableJobInterface
             $section       = Craft::$app->entries->getSectionByHandle($sectionHandle);
             $structureId   = $section?->structureId;
 
+            // After the lock state is applied and before any page is filed: the
+            // matched pages this run will skip for having no sync row.
+            $heldEntryIds = $plugin->imports->unsyncedMatchedEntryIds(array_column($plan['pages'], 'payload'));
+
             $service->setState($this->runId, array_merge($plan['state'] ?? [], [
+                'heldEntryIds'  => $heldEntryIds,
                 'sectionHandle' => $sectionHandle,
                 'structureId'   => $structureId,
+                'rekeyWarning'  => $rekeyWarning,
+                'replacedWarning' => $replacedWarning,
             ]));
 
             $service->advance($this->runId, SyncRun::PHASE_IMPORTING);

@@ -771,6 +771,9 @@ class GlobalsImportService extends Component
             $values[$handle] = $id !== null ? [$id] : [];
         }
 
+        // Before the reset below, which forgets them.
+        $report['warnings'] = array_merge($report['warnings'], $images->folderWarnings());
+
         // offices relation — primary first, then wire order. Only written when
         // the offices step actually ran (avoid clearing on a config failure).
         if (isset($report['offices']['relationIds'])) {
@@ -881,6 +884,8 @@ class GlobalsImportService extends Component
                 $values['trustSignals'] = $trust;
             }
         }
+
+        $report['warnings'] = array_merge($report['warnings'], $images->folderWarnings());
 
         $filtered = $this->_filterToLayout($values, $set->getFieldLayout(), 'globalContent', $report);
 

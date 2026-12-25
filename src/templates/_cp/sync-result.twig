@@ -110,8 +110,9 @@
 
 {# Muted "N assets, N files" line for a page row — page.pageAssets/pageFiles
    ({created, reused, relocated}, see ImportService::_importPageAssets()) is
-   present on every result row, including a locked-skip row (asset filing is
-   exempt from the lock — see ImportService::importPageAssetsOnly()), so this
+   present on every result row, including a locked-skip row (asset filing
+   still runs there, except in the page's gallery folders — see
+   ImportService::importPageAssetsOnly()), so this
    is the only place a locked page's real asset activity is visible. Renders
    nothing when both counts are zero. #}
 {# assetsFailed/filesFailed are folded into the "trigger" check (not just
@@ -500,6 +501,29 @@
     {% if (run.result.ackWarning ?? null) %}
         <div class="pane" style="background:var(--yellow-050); border:1px solid var(--yellow-300); margin-bottom:24px; padding:12px 24px; border-radius:8px; font-size:13px;">
             {{ run.result.ackWarning }}
+        </div>
+    {% endif %}
+
+    {% if (run.result.rekeyWarning ?? null) %}
+        <div class="pane" style="background:var(--yellow-050); border:1px solid var(--yellow-300); margin-bottom:24px; padding:12px 24px; border-radius:8px; font-size:13px;">
+            {{ run.result.rekeyWarning }}
+        </div>
+    {% endif %}
+
+    {% if (run.result.replacedWarning ?? null) %}
+        <div class="pane" style="background:var(--yellow-050); border:1px solid var(--yellow-300); margin-bottom:24px; padding:12px 24px; border-radius:8px; font-size:13px;">
+            {{ run.result.replacedWarning }}
+        </div>
+    {% endif %}
+
+    {% set unsorted = run.result.unsorted ?? null %}
+    {% if unsorted %}
+        <div class="pane" style="border-radius:8px; margin-bottom:24px; padding:12px 24px; font-size:13px;">
+            {% if unsorted.line %}<div><strong>{{ unsorted.line }}</strong></div>{% endif %}
+            {% if unsorted.warning %}<div style="color:var(--warning-color);">{{ unsorted.warning }}</div>{% endif %}
+            {% for line in (unsorted.failures ?? [])|merge(unsorted.notes ?? []) %}
+                <div style="color:var(--warning-color); margin-top:2px;">{{ line }}</div>
+            {% endfor %}
         </div>
     {% endif %}
 
