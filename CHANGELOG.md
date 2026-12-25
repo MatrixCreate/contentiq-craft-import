@@ -2,6 +2,21 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.47.1 - 2026-12-25
+
+### Fixed
+
+- Syncing a Call to Action page could leave its entry without its image or background image, including one it already had. This happened since 1.45.0. It hit on an entry’s first sync, or when the entry was unlocked and synced again, if nothing had set up images earlier in the same sync (Call to Action pages are synced first, so this was usual).
+- An image that can’t be imported now leaves the entry’s image as it was, and the report says so. The image is only cleared when ContentiQ has none.
+- A Call to Action page’s sync now uses a file Craft already has where it is, and never moves it, including when the page is locked. A new one is downloaded into the asset folder (on a locked page, into its ContentiQ folder inside it, as before).
+
+### Notes
+
+- To repair: in Craft, find Call to Action entries with no image or background image that have one in ContentiQ, unlock them, and sync those Call to Action pages again. Syncing only the page that uses a Call to Action doesn’t restore them. Syncing replaces the whole entry with ContentiQ’s version, so edits made to it in Craft are lost.
+- No migration and no new setting.
+- Updating from 1.44.0 or earlier also brings in 1.45.0 to 1.47.0: run `craft up`, and check their notes for the sections they need.
+- A Call to Action page with an image now fails, with a message, on a site whose `assetVolume` setting names a volume that doesn’t exist. Before, it synced without the image.
+
 ## 1.47.0 - 2026-12-17
 
 ### Added

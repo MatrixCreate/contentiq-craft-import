@@ -101,5 +101,22 @@ namespace {
         public static function error($message, $category = null): void
         {
         }
+
+        public static function info($message, $category = null): void
+        {
+        }
+
+        /** @var object|null Test-wired HTTP client. */
+        public static $guzzle;
+
+        public static function createGuzzleClient(): object
+        {
+            return self::$guzzle;
+        }
+
+        public static function getAlias(string $alias): string
+        {
+            return __DIR__;
+        }
     }
 }

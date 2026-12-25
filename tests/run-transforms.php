@@ -4742,6 +4742,9 @@ class SharedCtaTestService extends ImportService
 }
 
 $sharedImages = new class {
+    public function setAllowPrivateAssetUrls(bool $allow): void {}
+    public function setMaxVideoBytes(int $bytes): void {}
+    public function prepare(...$arguments): void {}
     public function importFromField($value, $dryRun)
     {
         return ['id' => 900, 'filename' => 'boiler.jpg', 'reused' => false, 'warning' => null];
@@ -5479,6 +5482,210 @@ check('widget: the skip guard runs after importPage() and BEFORE the sync-row up
     && $wGuard < strpos($widgetSrc, 'runPostPasses(', $wStart));
 
 \matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevTestiPlugin;
+
+// -----------------------------------------------------------------------------
+// A Call to Action page's images (1.47.1): the real ImageImportService, with
+// Craft's assets, folders, rows and downloads held in memory.
+// -----------------------------------------------------------------------------
+echo "\nA Call to Action page prepares its own images\n";
+
+require_once __DIR__ . '/fixtures/craft-asset-stubs.php';
+require_once __DIR__ . '/fixtures/craft-web-stubs.php';
+
+$ctaSite = new class {
+    public array $folders = [];
+    public array $moves = [];
+    public int $downloads = 0;
+    public bool $downloadFails = false;
+    public int $nextAsset = 500;
+
+    public function folder(string $path): \craft\models\VolumeFolder
+    {
+        $id = array_search($path, $this->folders, true);
+
+        if ($id === false) {
+            $this->folders[$id = count($this->folders) + 1] = $path;
+        }
+
+        return new \craft\models\VolumeFolder($id, 1);
+    }
+};
+\Craft::$guzzle = new class($ctaSite) {
+    public function __construct(private object $site) {}
+
+    public function request(string $method, string $url, array $options): object
+    {
+        file_put_contents($options['sink'], 'picture');
+
+        return new class($this->site->downloadFails) {
+            public function __construct(private bool $fails) {}
+            public function getStatusCode(): int { return $this->fails ? 404 : 200; }
+        };
+    }
+};
+\Craft::$app = new class($ctaSite) {
+    public function __construct(private object $site) {}
+
+    public function getVolumes(): object
+    {
+        return new class {
+            public function getVolumeByHandle(string $handle): ?\craft\models\Volume { return $handle === 'missing' ? null : new \craft\models\Volume(1); }
+        };
+    }
+
+    public function getAssets(): object
+    {
+        return new class($this->site) {
+            public function __construct(private object $site) {}
+            public function ensureFolderByFullPathAndVolume(string $path, $volume, bool $justRecord = true): object { return $this->site->folder($path); }
+            public function findFolder(array $criteria): ?object
+            {
+                $path = rtrim($criteria['path'], '/');
+
+                return in_array($path, $this->site->folders, true) ? $this->site->folder($path) : null;
+            }
+            public function moveAsset($asset, $folder): bool
+            {
+                $this->site->moves[] = $asset->id;
+
+                return true;
+            }
+        };
+    }
+
+    public function getConfig(): object
+    {
+        return new class {
+            public function getGeneral(): object { return (object)['devMode' => true]; }
+        };
+    }
+
+    public function getPath(): object { return new class { public function getTempPath(): string { return sys_get_temp_dir(); } }; }
+
+    public function getElements(): object
+    {
+        return new class($this->site) {
+            public function __construct(private object $site) {}
+            public function saveElement($asset): bool
+            {
+                [$folder, $filename] = explode('}', $asset->newLocation);
+                \craft\elements\Asset::make($this->site->nextAsset, $filename, (int)substr($folder, strlen('{folder:')));
+                $asset->id = $this->site->nextAsset++;
+                $this->site->downloads++;
+
+                return true;
+            }
+        };
+    }
+
+    public function getDb(): object
+    {
+        return new class {
+            public function createCommand(): object
+            {
+                return new class {
+                    private array $_insert = [];
+                    public function insert(string $table, array $values): static { $this->_insert = [$table, $values]; return $this; }
+                    public function update(string $table, array $values, array $where): static { return $this; }
+                    public function delete(string $table, array $where): static { return $this; }
+                    public function execute(): int
+                    {
+                        if ($this->_insert !== []) {
+                            \craft\db\Query::$tables[$this->_insert[0]][] = ['id' => count(\craft\db\Query::$tables[$this->_insert[0]] ?? []) + 1] + $this->_insert[1];
+                        }
+
+                        return 1;
+                    }
+                };
+            }
+        };
+    }
+};
+
+$ctaPlugin = (object)['nodes' => $sharedPlugin->nodes, 'imports' => $fakePlugin->imports, 'images' => null];
+$prevCtaPlugin = \matrixcreate\contentiqimporter\ContentIQImporter::$plugin;
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $ctaPlugin;
+
+$picture = ['key' => '1/9/cta.jpg', 'url' => 'http://127.0.0.1/1/9/cta.jpg', 'filename' => 'cta.jpg'];
+$ctaPage = sharedCase($sharedContract, 0);
+$ctaPage['blocks'][0]['fields']['image'] = $picture;
+
+$ctaReset = function () use ($ctaSite): void {
+    [$ctaSite->folders, $ctaSite->moves, $ctaSite->downloads, $ctaSite->downloadFails, $ctaSite->nextAsset] = [[], [], 0, false, 500];
+    \craft\elements\Asset::$store = [];
+    \craft\db\Query::$tables['{{%contentiq_asset_syncs}}'] = [];
+};
+// A worker that has prepared nothing.
+$ctaSync = function (?array $page = null) use ($ctaPage, $ctaPlugin): array {
+    $ctaPlugin->images = new \matrixcreate\contentiqimporter\services\ImageImportService();
+    $svc = newSharedService();
+    (new ReflectionProperty(ImportService::class, '_config'))->setValue($svc, ['assetFolderStrategy' => 'sitemap', 'allowPrivateAssetUrls' => true]);
+    $result = $svc->importPage($page ?? $ctaPage);
+
+    return [$svc->saves[0]['values'] ?? [], $result['warnings']];
+};
+
+$ctaReset();
+[$values, $warnings] = $ctaSync();
+check('first page of a fresh worker: it gets its image, in the asset folder', [[500], 'contentiq', []], [$values['image'] ?? null, $ctaSite->folders[\craft\elements\Asset::$store[500]->folderId ?? 0] ?? null, $warnings]);
+[$values] = $ctaSync();
+check('an entry with an image keeps it, with no second download', [[500], 1], [$values['image'] ?? null, $ctaSite->downloads]);
+
+$ctaReset();
+$ctaSite->downloadFails = true;
+[$values, $warnings] = $ctaSync();
+check('a failed download leaves the field as it was, and says so once', [false, ['Could not import image "1/9/cta.jpg" — see the Craft log for details.']], [array_key_exists('image', $values), $warnings]);
+$none = $ctaPage;
+$none['blocks'][0]['fields']['image'] = null;
+[$values] = $ctaSync($none);
+check('no image in the payload: cleared', [[], []], [$values['image'] ?? null, $values['desktopBackgroundImage'] ?? null]);
+
+$ctaReset();
+$hostFolder = $ctaSite->folder('contentiq/host-page')->id;
+\craft\elements\Asset::make(700, 'cta.jpg', $hostFolder);
+\craft\db\Query::$tables['{{%contentiq_asset_syncs}}'] = [['id' => 1, 'element_id' => 700, 'image_key' => $picture['key']]];
+[$values] = $ctaSync();
+check('a file in a host page’s folder is used there, not moved', [[700], [], $hostFolder, 0], [$values['image'] ?? null, $ctaSite->moves, \craft\elements\Asset::$store[700]->folderId, $ctaSite->downloads]);
+
+// The same page locked: only its files are filed, and nothing moves.
+$lockedCtaSync = function () use ($ctaPage, $picture, $ctaPlugin): array {
+    $ctaPlugin->images = new \matrixcreate\contentiqimporter\services\ImageImportService();
+    $svc = newSharedService();
+    (new ReflectionProperty(ImportService::class, '_config'))->setValue($svc, ['assetFolderStrategy' => 'sitemap', 'allowPrivateAssetUrls' => true]);
+
+    return $svc->importPageAssetsOnly(['assets' => [$picture + ['folder' => 'Team']]] + $ctaPage);
+};
+$ctaReset();
+$hostFolder = $ctaSite->folder('contentiq/host-page')->id;
+\craft\elements\Asset::make(700, 'cta.jpg', $hostFolder);
+\craft\db\Query::$tables['{{%contentiq_asset_syncs}}'] = [['id' => 1, 'element_id' => 700, 'image_key' => $picture['key']]];
+$out = $lockedCtaSync();
+check('locked: a file Craft has stays where it is', [[], 0, 1], [$ctaSite->moves, $out['pageAssets']['relocated'], $out['pageAssets']['reused']]);
+$ctaReset();
+$lockedCtaSync();
+check('... and a new one goes to its ContentiQ folder under the asset folder', 'contentiq/team', $ctaSite->folders[\craft\elements\Asset::$store[500]->folderId ?? 0] ?? null);
+$ctaReset();
+\craft\elements\Asset::make(700, 'cta-jpg', $ctaSite->folder('contentiq/team')->id);
+$out = $lockedCtaSync();
+check('a file in a sub-folder with no key row is reused, not downloaded again', [1, 0], [$out['pageAssets']['reused'], $ctaSite->downloads]);
+
+// A wrong assetVolume only matters when there is a picture to import.
+$wrongVolume = function (?array $image, ?array $background) use ($ctaPage, $ctaPlugin): array {
+    $ctaPlugin->images = new \matrixcreate\contentiqimporter\services\ImageImportService();
+    $svc = newSharedService();
+    (new ReflectionProperty(ImportService::class, '_config'))->setValue($svc, ['assetVolume' => 'missing']);
+    $page = $ctaPage;
+    $page['blocks'][0]['fields']['image'] = $image;
+    $page['blocks'][0]['fields']['background_image'] = $background;
+    $result = $svc->importPage($page);
+
+    return [$result['success'], count($svc->saves)];
+};
+check('wrong volume, no image: imports as before', [true, 1], $wrongVolume(null, null));
+check('wrong volume with an image: the page fails, nothing saved', [false, 0], $wrongVolume($picture, null));
+check('... or with only a background image', [false, 0], $wrongVolume(null, $picture));
+
+\matrixcreate\contentiqimporter\ContentIQImporter::$plugin = $prevCtaPlugin;
 
 // -----------------------------------------------------------------------------
 // Summary.

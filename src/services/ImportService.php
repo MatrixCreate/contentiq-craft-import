@@ -1140,8 +1140,11 @@ class ImportService extends Component
     public function importPageAssetsOnly(array $data, bool $dryRun = false): array
     {
         try {
-            $config       = $this->_getConfig();
-            $assetTargets = $this->_preparePageAssetTargets($data, $config, $dryRun);
+            $config = $this->_getConfig();
+
+            // A Call to Action page moves nothing — see _importSharedCtaPage().
+            $isCta        = ($data['document']['content_type'] ?? null) === SharedCta::CONTENT_TYPE;
+            $assetTargets = $this->_preparePageAssetTargets($data, $config, $dryRun, mayMove: !$isCta);
 
             // Locked entries get their empty per-page folders too.
             $folderResult = ['folders' => ['created' => 0], 'warnings' => []];
@@ -2069,7 +2072,7 @@ class ImportService extends Component
      * @param bool  $dryRun If true, resolves folders read-only — no folder records created.
      * @return array{pageFolder: string, isSitemap: bool, documentsReady: bool, warnings: string[]}
      */
-    private function _preparePageAssetTargets(array $data, array $config, bool $dryRun): array
+    private function _preparePageAssetTargets(array $data, array $config, bool $dryRun, bool $mayMove = true): array
     {
         $isSitemap  = ($config['assetFolderStrategy'] ?? 'flat') === 'sitemap';
         $baseFolder = $config['assetFolder'] ?? 'contentiq';
@@ -2092,7 +2095,7 @@ class ImportService extends Component
             $volumeHandle,
             $pageFolder,
             $dryRun,
-            relocate: $isSitemap,
+            relocate: $isSitemap && $mayMove,
             legacyFolderPath: $isSitemap ? $baseFolder : null,
         );
 
@@ -2116,7 +2119,7 @@ class ImportService extends Component
                     $documentVolumeHandle,
                     $pageFolder,
                     $dryRun,
-                    relocate: $isSitemap,
+                    relocate: $isSitemap && $mayMove,
                     legacyFolderPath: $isSitemap ? $baseFolder : null,
                 );
                 $documentsReady = true;
@@ -4414,12 +4417,38 @@ class ImportService extends Component
         $result['entryFound'] = $existingId !== null;
         $result['entryId']    = $existingId;
 
+        // This page's own image target, never whatever the page before left.
+        // No relocation: the host page files the file in its own folder, so a
+        // file Craft has is used where it is.
+        // Only with an image to import: without one the volume isn't needed.
+        if (is_array($block['fields']['image'] ?? null) || is_array($block['fields']['background_image'] ?? null)) {
+            $config = $this->_getConfig();
+            $images = ContentIQImporter::$plugin->images;
+            $images->setAllowPrivateAssetUrls((bool)($config['allowPrivateAssetUrls'] ?? false));
+            $images->setMaxVideoBytes((int)($config['maxVideoBytes'] ?? 200 * 1024 * 1024));
+            $images->prepare($config['assetVolume'] ?? 'images', $config['assetFolder'] ?? 'contentiq', $dryRun);
+        }
+
         $values = $this->_buildCtaContentValues($block, $dryRun, $result);
 
-        // Whole-page replace: an absent image/button clears what is there.
-        foreach (['image', 'desktopBackgroundImage', 'actionButtons'] as $handle) {
-            $values[$handle] ??= [];
+        // Whole-page replace: an absent image/button clears what is there. An
+        // image in the payload that didn't arrive leaves the field as it was.
+        foreach (['image' => 'image', 'desktopBackgroundImage' => 'background_image'] as $handle => $key) {
+            $image = $block['fields'][$key] ?? null;
+
+            if (!is_array($image)) {
+                $values[$handle] ??= [];
+            } elseif (!isset($values[$handle]) && !$dryRun) {
+                $label   = (string)(($image['key'] ?? '') ?: ($image['filename'] ?? '') ?: ($image['url'] ?? ''));
+                $warning = 'Could not import image "' . $label . '" — see the Craft log for details.';
+
+                if (!in_array($warning, $result['warnings'], true)) {
+                    $result['warnings'][] = $warning;
+                }
+            }
         }
+
+        $values['actionButtons'] ??= [];
 
         if ($dryRun) {
             // Remember what the real run would create, so a link-only host

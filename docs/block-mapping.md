@@ -791,6 +791,13 @@ One `callsToAction` entry can serve many pages. Identity lives in its OWN table,
   (`_importSharedCtaPage()`); it is never offered under Mappings, has no URL/SEO/structure
   position/redirect, and the entry title follows the page title. It locks like a page (its
   `contentiq_entry_syncs` row; missing row ⇒ locked). `SyncPlanner` puts CTA pages first in a run.
+- **The CTA page's images.** When the payload has an image or background image, it prepares its own
+  image target (the base asset folder, no relocation) before resolving anything. Its sync, locked (`importPageAssetsOnly()`) or not,
+  never moves a file: what Craft has is used where it is, so it doesn't pass back and forth
+  between this page and a host's folder. A new file goes to the base folder; on a locked page,
+  to its ContentiQ folder inside it. An image in the payload that
+  doesn't arrive leaves the entry's field as it was, with a warning; only an absent image
+  clears it.
 - **A host block** with `fields.shared_id` relates the page's `callToAction` Matrix block's
   `chooseCallToAction` to the entry. Create-if-missing ONLY (never an update): carried content
   creates a missing entry (with an UNLOCKED sync row so the CTA page's own sync can overwrite

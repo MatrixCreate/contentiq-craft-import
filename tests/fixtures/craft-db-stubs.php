@@ -20,12 +20,29 @@ namespace craft\db {
         /** @var array<string, array<int, array>> table => rows */
         public static array $tables = [];
 
+        /** @var string[] columns no table has: naming one fails, as a database would */
+        public static array $missingColumns = [];
+
         private string $_table = '';
         private array $_where = [];
+        private array $_less = [];
+        private array $_select = [];
 
         public function select($columns = null): static
         {
+            $this->_select = (array)$columns;
+
             return $this;
+        }
+
+        public function orderBy($columns): static
+        {
+            return $this;
+        }
+
+        public function column(): array
+        {
+            return array_column($this->all(), $this->_select[0] ?? 'id');
         }
 
         public function from($table): static
@@ -44,6 +61,13 @@ namespace craft\db {
 
         public function andWhere($condition): static
         {
+            // Only the one operator form the plugin's tested paths use.
+            if (($condition[0] ?? null) === '<') {
+                $this->_less[$condition[1]] = $condition[2];
+
+                return $this;
+            }
+
             $this->_where = array_merge($this->_where, $condition);
 
             return $this;
@@ -51,9 +75,19 @@ namespace craft\db {
 
         public function all(): array
         {
-            return array_values(array_filter(
+            if (array_intersect($this->_select, self::$missingColumns) !== []) {
+                throw new \RuntimeException('Unknown column');
+            }
+
+            $rows = array_values(array_filter(
                 self::$tables[$this->_table] ?? [],
                 function (array $row): bool {
+                    foreach ($this->_less as $column => $value) {
+                        if (!($row[$column] < $value)) {
+                            return false;
+                        }
+                    }
+
                     foreach ($this->_where as $column => $value) {
                         if (($row[$column] ?? null) != $value) {
                             return false;
@@ -63,6 +97,11 @@ namespace craft\db {
                     return true;
                 },
             ));
+
+            // Only the columns asked for come back.
+            return $this->_select === [] || $this->_select === ['*']
+                ? $rows
+                : array_map(fn (array $row): array => array_intersect_key($row, array_flip($this->_select)), $rows);
         }
 
         public function one(): ?array
@@ -170,6 +209,11 @@ namespace craft\helpers {
         {
             return (string)$value;
         }
+
+        public static function prepareDateForDb($date): string
+        {
+            return $date->format('Y-m-d H:i:s');
+        }
     }
 }
 
@@ -194,12 +238,31 @@ namespace craft\i18n {
 namespace craft\helpers {
     class Queue
     {
+        /** @var object[] jobs pushed, newest last */
+        public static array $pushed = [];
+
+        public static function push($job, $priority = null, $delay = null, $ttr = null): string
+        {
+            self::$pushed[] = $job;
+
+            return (string)count(self::$pushed);
+        }
     }
 }
 
 namespace craft\queue {
     abstract class BaseBatchedJob
     {
+    }
+
+    abstract class BaseJob
+    {
+        public function __construct(array $config = [])
+        {
+            foreach ($config as $name => $value) {
+                $this->$name = $value;
+            }
+        }
     }
 }
 
