@@ -2,6 +2,12 @@
 
 Earlier history lives in the [GitHub releases](https://github.com/MatrixCreate/contentiq-craft-import/releases).
 
+## 1.48.1 - 2026-12-27
+
+### Fixed
+
+- A collection page, such as a blog article, that has another block as well as its main text now has its headline field filled from the first main heading in its text, which is left out of the body. Before, the headline was emptied and the heading stayed in the body, so a site could show two main headings. A page with a hero is unchanged, and so is a site without a headline field. Pages already imported are put right the next time they are synced while unlocked.
+
 ## 1.48.0 - 2026-12-25
 
 ### Added

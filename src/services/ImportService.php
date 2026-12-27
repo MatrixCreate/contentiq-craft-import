@@ -1588,17 +1588,17 @@ class ImportService extends Component
      * merged in page order, present only when the editor marked at least one
      * Body Text range (absent entirely when they marked none).
      *
-     * §7.6/§7.6.1 (rulings O2/O4) — when blocks[] owns the page, headingField
-     * is always explicitly cleared to '' (blocks own the heading —
-     * extractHeading() never runs on this path). contentField depends on
-     * whether the editor marked any Body Text: non-empty Body Text renders
-     * wholesale into contentField, otherwise contentField is explicitly
-     * cleared to '' too — never left populated from a prior content-only sync
-     * (see _buildCollectionChildContentFields()). Two guards fire around that
+     * §7.6/§7.6.1 (rulings O2/O4) — when blocks[] owns the page, contentField
+     * takes the editor's Body Text, or is explicitly cleared to '' when there
+     * is none — never left populated from a prior content-only sync. With no
+     * hero block, the Body Text's first H1 is lifted into headingField, as on
+     * the content-only path. A hero block owns the heading, so headingField is
+     * then cleared to '', as it is when there's no H1 to lift (see
+     * _buildCollectionChildContentFields()). Two guards fire around that
      * write: (1) the CP dry-run preview and the real sync report share the
      * same warning-generation code path, so both surface it identically; (2)
-     * the first time this clears (or replaces with Body Text content) a
-     * previously non-empty contentField/headingField, or replaces a
+     * the first time this clears (or replaces with Body Text content or its
+     * heading) a previously non-empty contentField/headingField, or replaces a
      * previously non-empty Matrix, a warning is added to the result (see
      * _buildBlockOwnershipWarnings()) — but nothing is ever actually written
      * to an existing entry unless a human has unlocked it (SyncJob's
@@ -1723,6 +1723,9 @@ class ImportService extends Component
             $contentFieldHandle,
             $headingFieldHandle,
             $assetIds,
+            $blocks,
+            $headingFieldHandle !== null
+                && $entryType->getFieldLayout()->getFieldByHandle($headingFieldHandle) !== null,
         );
 
         // Whether the contentField write above carries non-empty Body Text —
@@ -1823,6 +1826,8 @@ class ImportService extends Component
                 $headingFieldHandle,
                 $targetMatrixHandle,
                 $hasBodyTextContent,
+                $headingWasNonEmpty ? $existing->getFieldValue($headingFieldHandle) : '',
+                $headingFieldHandle !== null ? ($fieldValues[$headingFieldHandle] ?? '') : '',
             ));
         }
 
@@ -6277,6 +6282,9 @@ class ImportService extends Component
      * @param bool        $contentReplacedWithBodyText Whether contentField is being written with
      *                    non-empty, explicitly-marked Body Text content this run, rather than
      *                    cleared to '' — changes the contentField warning's wording only.
+     * @param mixed       $existingHeading    headingField's value before this write; compared
+     *                    with $newHeading as plain text (it may be a rich-text field).
+     * @param string      $newHeading         What headingField is being written with ('' = cleared).
      * @return string[]
      */
     private function _buildBlockOwnershipWarnings(
@@ -6287,6 +6295,8 @@ class ImportService extends Component
         ?string $headingFieldHandle,
         string $matrixHandle,
         bool $contentReplacedWithBodyText,
+        mixed $existingHeading = '',
+        string $newHeading = '',
     ): array {
         $warnings = [];
 
@@ -6297,7 +6307,11 @@ class ImportService extends Component
         }
 
         if ($headingWasNonEmpty && $headingFieldHandle !== null) {
-            $warnings[] = "Blocks now own this page's heading — clearing previously non-empty '{$headingFieldHandle}' field.";
+            if ($newHeading === '') {
+                $warnings[] = "Blocks now own this page's heading — clearing previously non-empty '{$headingFieldHandle}' field.";
+            } elseif ($this->_headingText($newHeading) !== $this->_headingText($existingHeading)) {
+                $warnings[] = "Blocks now own this page — replacing previously non-empty '{$headingFieldHandle}' field with the Body Text heading.";
+            }
         }
 
         if ($existingBlockCount > 0) {
@@ -6306,6 +6320,19 @@ class ImportService extends Component
         }
 
         return $warnings;
+    }
+
+    /**
+     * A headline as plain text, for comparison: tags stripped, entities
+     * decoded. '' for a value that can't be read as a string.
+     */
+    private function _headingText(mixed $value): string
+    {
+        if (!is_scalar($value) && !$value instanceof \Stringable) {
+            return '';
+        }
+
+        return trim(html_entity_decode(strip_tags((string)$value), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     /**
@@ -6355,18 +6382,16 @@ class ImportService extends Component
      * _importCollectionChild() so it's unit-testable without a Craft bootstrap
      * (see tests/run-transforms.php):
      *
-     *   - blocks present (O2/O4): the block(s) own the page, so headingField
-     *     (when configured) is set to '' EXPLICITLY — not omitted, and
-     *     extractHeading() is never run here — so a prior content-only
-     *     sync's stale heading can't linger and duplicate the block's own
-     *     heading (two <h1>s). contentField depends on whether `$content`
-     *     carries non-empty Body Text (the editor's explicitly-marked Body
-     *     Text sections): if so, that Body Text renders wholesale
-     *     (unstripped — blocks own the heading, not this branch) into
-     *     contentField; otherwise contentField is set to '' EXPLICITLY too,
-     *     same as before this Body Text contract existed (this is
-     *     also what happens against an older ContentiQ deployment that still
-     *     only ever sends blocks[] with no `content` key at all).
+     *   - blocks present (O2/O4): contentField takes the editor's explicitly-
+     *     marked Body Text, or '' EXPLICITLY when there is none (also what an
+     *     older ContentiQ deployment, sending blocks[] with no `content` key,
+     *     produces). headingField (when configured) is always written:
+     *       - no hero block and the Body Text has an H1: the H1 is lifted into
+     *         headingField and left out of the body, so it isn't shown twice.
+     *       - a hero block (it owns the heading), no H1, or no such field on
+     *         the layout: '' EXPLICITLY, so
+     *         a prior content-only sync's stale heading can't linger. The
+     *         body renders unstripped.
      *     _filterToValidFields() makes the write harmless where a handle is
      *     absent from the target layout.
      *   - blocks absent: unchanged pre-§7.1 behaviour — optionally lift the
@@ -6381,6 +6406,9 @@ class ImportService extends Component
      * @param array       $assetIds            Storage key => Craft asset id, for
      *                    NodesRenderer::renderDocument()'s inline-image arm
      *                    (spec/INLINE-IMAGES-SPEC.md §3.2) — see _importPageAssets().
+     * @param array       $blocks              The wire blocks[], read only to spot a hero block.
+     * @param bool        $headingFieldExists  Whether the entry type's layout has headingField.
+     *                    With blocks, the H1 is only lifted when it does, so it can't be lost.
      * @return array<string, string>
      */
     private function _buildCollectionChildContentFields(
@@ -6389,24 +6417,21 @@ class ImportService extends Component
         string $contentFieldHandle,
         ?string $headingFieldHandle,
         array $assetIds = [],
+        array $blocks = [],
+        bool $headingFieldExists = true,
     ): array {
-        if ($hasBlocks) {
-            $fieldValues = [
-                $contentFieldHandle => !empty($content)
-                    ? ContentIQImporter::$plugin->nodes->renderDocument($content, $assetIds)
-                    : '',
-            ];
-
-            if ($headingFieldHandle !== null) {
-                $fieldValues[$headingFieldHandle] = '';
+        // Same hero test as importPage() and _buildBlockFieldValues().
+        $hasHeroBlock = false;
+        foreach ($blocks as $block) {
+            if (($block['type'] ?? '') === 'hero') {
+                $hasHeroBlock = true;
             }
-
-            return $fieldValues;
         }
 
-        $fieldValues = [];
+        // With blocks, headingField is always written: '' unless lifted below.
+        $fieldValues = $hasBlocks && $headingFieldHandle !== null ? [$headingFieldHandle => ''] : [];
 
-        if ($headingFieldHandle !== null) {
+        if ($headingFieldHandle !== null && !$hasHeroBlock && (!$hasBlocks || $headingFieldExists)) {
             $extracted = ContentIQImporter::$plugin->nodes->extractHeading($content, 1);
 
             if (($extracted['text'] ?? '') !== '') {
@@ -6415,7 +6440,9 @@ class ImportService extends Component
             }
         }
 
-        $fieldValues[$contentFieldHandle] = ContentIQImporter::$plugin->nodes->renderDocument($content, $assetIds);
+        $fieldValues[$contentFieldHandle] = !empty($content)
+            ? ContentIQImporter::$plugin->nodes->renderDocument($content, $assetIds)
+            : '';
 
         return $fieldValues;
     }
@@ -6473,6 +6500,11 @@ class ImportService extends Component
 
         if (is_array($value)) {
             return !empty($value);
+        }
+
+        // Can't be read as a string, so assume it holds something.
+        if (is_object($value) && !$value instanceof \Stringable) {
+            return true;
         }
 
         return trim(strip_tags((string)$value)) !== '';

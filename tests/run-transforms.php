@@ -1949,19 +1949,17 @@ $blocksPresentNoBodyTextNoHeading = callPrivate($importService, '_buildCollectio
 check('blocks present, no Body Text content, no headingField configured: only contentField key written', ['body'], array_keys($blocksPresentNoBodyTextNoHeading));
 check('blocks present, no Body Text content, no headingField configured: contentField is empty string', '', $blocksPresentNoBodyTextNoHeading['body'] ?? 'MISSING');
 
-// (a) blocks present WITH non-empty Body Text `content` (a range only covered
-// part of the page) → the Body Text prose renders wholesale into contentField
-// (H1 kept, NOT extracted — blocks own the heading, extractHeading() must
-// never run on this branch); headingField is still cleared to ''.
+// (a) blocks present WITH non-empty Body Text `content` and no hero block →
+// the first H1 is lifted into headingField and left out of contentField.
 $blocksPresentWithBodyText = callPrivate($importService, '_buildCollectionChildContentFields', [
     $docWithH1, true, 'articleContent', 'headline',
 ]);
 check(
-    'blocks present + Body Text content: contentField renders the Body Text doc wholesale, H1 kept (not extracted)',
-    '<h1>My Article Heading</h1><p>Body copy.</p>',
+    'blocks present + Body Text content, no hero: contentField renders the body with the H1 removed',
+    '<p>Body copy.</p>',
     $blocksPresentWithBodyText['articleContent'] ?? null,
 );
-check('blocks present + Body Text content: headingField still cleared to empty string', '', $blocksPresentWithBodyText['headline'] ?? 'MISSING');
+check('blocks present + Body Text content, no hero: headingField takes the H1', 'My Article Heading', $blocksPresentWithBodyText['headline'] ?? 'MISSING');
 check('blocks present + Body Text content: exactly two keys written', 2, count($blocksPresentWithBodyText));
 
 // blocks present + Body Text content, no headingField configured → only
@@ -1974,6 +1972,56 @@ check(
     'blocks present + Body Text content, no headingField configured: contentField renders the Body Text paragraph',
     '<p>Just a paragraph.</p>',
     $blocksPresentWithBodyTextNoHeading['body'] ?? null,
+);
+
+// Sorted by handle: the order the two fields are written in doesn't matter.
+$childFields = static function(array $doc, ?string $heading, array $blockTypes) use ($importService): array {
+    $fields = callPrivate($importService, '_buildCollectionChildContentFields', [
+        $doc, true, 'articleContent', $heading, [], array_map(static fn(string $t): array => ['type' => $t], $blockTypes),
+    ]);
+    ksort($fields);
+
+    return $fields;
+};
+
+check(
+    'CTA block + Body Text with H1: heading lifted out of the body',
+    ['articleContent' => '<p>Body copy.</p>', 'headline' => 'My Article Heading'],
+    $childFields($docWithH1, 'headline', ['call_to_action']),
+);
+check(
+    'hero among the blocks: headingField cleared, body unstripped',
+    ['articleContent' => '<h1>My Article Heading</h1><p>Body copy.</p>', 'headline' => ''],
+    $childFields($docWithH1, 'headline', ['call_to_action', 'hero']),
+);
+check(
+    'blocks + Body Text without H1: headingField cleared',
+    ['articleContent' => '<p>Just a paragraph.</p>', 'headline' => ''],
+    $childFields($docWithoutH1, 'headline', ['call_to_action']),
+);
+check(
+    'blocks + no Body Text: both cleared',
+    ['articleContent' => '', 'headline' => ''],
+    $childFields([], 'headline', ['call_to_action']),
+);
+check(
+    'blocks, no headingField configured: H1 stays in the body',
+    ['articleContent' => '<h1>My Article Heading</h1><p>Body copy.</p>'],
+    $childFields($docWithH1, null, ['call_to_action']),
+);
+check(
+    'blocks + Body Text that is only the H1: contentField written as empty string',
+    ['articleContent' => '', 'headline' => 'My Article Heading'],
+    $childFields(['type' => 'doc', 'content' => [$docWithH1['content'][0]]], 'headline', ['call_to_action']),
+);
+
+$noHeadingOnLayout = callPrivate($importService, '_buildCollectionChildContentFields', [
+    $docWithH1, true, 'articleContent', 'headline', [], [['type' => 'call_to_action']], false,
+]);
+check(
+    'blocks + headingField not on the layout: H1 stays in the body',
+    '<h1>My Article Heading</h1><p>Body copy.</p>',
+    $noHeadingOnLayout['articleContent'] ?? null,
 );
 
 // (c) blocks absent (pre-§7.1 behaviour, unchanged) → normal H1 extraction: the
@@ -2042,8 +2090,30 @@ check(
     $headingWarnings[0] ?? null,
 );
 
-// headingField wording is unaffected by $contentReplacedWithBodyText — blocks
-// always own the heading, whether or not there's Body Text content.
+$headingReplaced = callPrivate($importService, '_buildBlockOwnershipWarnings', [false, true, 0, 'articleContent', 'headline', 'contentBlocks', true, 'Old', 'New']);
+check(
+    'new headline differs: warning says replacing, not clearing',
+    ["Blocks now own this page — replacing previously non-empty 'headline' field with the Body Text heading."],
+    $headingReplaced,
+);
+check(
+    'new headline equals the old: no headingField warning',
+    [],
+    callPrivate($importService, '_buildBlockOwnershipWarnings', [false, true, 0, 'articleContent', 'headline', 'contentBlocks', true, 'Same', 'Same']),
+);
+
+$headingWarningsFor = static fn(mixed $old, string $new): array => callPrivate($importService, '_buildBlockOwnershipWarnings', [false, true, 0, 'articleContent', 'headline', 'contentBlocks', true, $old, $new]);
+$richHeading = new class implements \Stringable {
+    public function __toString(): string
+    {
+        return '<p>Fish &amp; Chips</p>';
+    }
+};
+check('rich-text headline with the same words: no warning', [], $headingWarningsFor($richHeading, 'Fish & Chips'));
+check('headline that can\'t be read as a string: says replacing, no error', 1, count($headingWarningsFor(new \stdClass(), 'New')));
+check('unreadable value counts as non-empty, no error', true, callPrivate($importService, '_isFieldValueNonEmpty', [new \stdClass()]));
+
+// With no new headline, the wording is unaffected by $contentReplacedWithBodyText.
 $headingWarningsWithBodyText = callPrivate($importService, '_buildBlockOwnershipWarnings', [false, true, 0, 'articleContent', 'headline', 'contentBlocks', true]);
 check('headingField warning wording unaffected by $contentReplacedWithBodyText', $headingWarnings, $headingWarningsWithBodyText);
 

@@ -2,6 +2,10 @@
 
 Capped rolling log — older entries roll off verbatim to `docs/_archive/`. Durable knowledge belongs in `docs/`, not accumulated here.
 
+## Collection-child headline from Body Text (2026-12-27, 1.48.1, committed locally, NOT pushed/tagged/released)
+
+- With `blocks[]` and no hero block, the Body Text's first H1 now goes to `headingField` (supersedes the 2026-09-07 "always cleared" rule below). Docs: `docs/import-pipeline.md`. Stub tests only.
+
 ## Moved and Unsorted files (2026-12-25, 1.48.0, NOT committed/tagged/released)
 
 - Schema 1.12.0: re-key from `GET assets/moved` at the start of every sync (`AssetRekeyService`, rules in `helpers/AssetRekey.php`); "Also import Unsorted files" (`unsorted` run option, `--unsorted`, `UnsortedFilesJob`, finalising step `unsorted`, rules in `helpers/UnsortedFiles.php`). Page pass no longer relocates page-less keys. No migration.
